@@ -1,0 +1,1 @@
+c=open("C:/rodavi_bar_bot/main_bot.py","r",encoding="utf-8").read();c=c.replace("msg = f\"Hola {nombre}! Bienvenido a RODAVI BAR. En que te ayudo hoy?\"","msg = \"Hola \" + nombre + \"! Bienvenido a RODAVI BAR Soy tu mesero virtual ??\"");open("C:/rodavi_bar_bot/main_bot.py","w",encoding="utf-8").write(c);print("OK")

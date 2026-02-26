@@ -1,0 +1,94 @@
+# module_database.py — Base de datos SQLite RODAVI BAR
+# REGLA: Nada se borra. Todo queda grabado para auditoría.
+import sqlite3
+import os
+import sys
+
+sys.path.insert(0, 'C:\\rodavi_bar_bot')
+from config import DB_PATH
+
+def get_connection():
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_database():
+    conn = get_connection()
+    c = conn.cursor()
+
+    # Usuarios (nunca se eliminan, solo se desactivan)
+    c.execute('''CREATE TABLE IF NOT EXISTS usuarios (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        telegram_id TEXT UNIQUE NOT NULL,
+        nombre TEXT,
+        rol TEXT DEFAULT 'cliente',
+        activo INTEGER DEFAULT 1,
+        cedula TEXT,
+        direccion TEXT,
+        ubicacion_lat REAL,
+        ubicacion_lon REAL,
+        fecha_registro TEXT DEFAULT CURRENT_TIMESTAMP,
+        preferencias TEXT DEFAULT '{}',
+        datos_facturacion TEXT DEFAULT '{}'
+    )''')
+
+    # Pedidos
+    c.execute('''CREATE TABLE IF NOT EXISTS pedidos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        numero_orden TEXT UNIQUE,
+        telegram_cliente TEXT,
+        items TEXT,
+        total REAL,
+        tipo TEXT,
+        estado TEXT DEFAULT 'pendiente',
+        metodo_pago TEXT,
+        comprobante_file_id TEXT,
+        tiempo_estimado INTEGER,
+        telegram_delivery TEXT,
+        telegram_empleado TEXT,
+        fecha_creacion TEXT DEFAULT CURRENT_TIMESTAMP,
+        fecha_despacho TEXT,
+        fecha_entrega TEXT
+    )''')
+
+    # Conversaciones completas para auditoría
+    c.execute('''CREATE TABLE IF NOT EXISTS conversaciones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        telegram_id TEXT,
+        rol TEXT,
+        mensaje TEXT,
+        es_bot INTEGER DEFAULT 0,
+        timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+    )''')
+
+    # Evaluaciones de clientes
+    c.execute('''CREATE TABLE IF NOT EXISTS evaluaciones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        numero_orden TEXT,
+        telegram_cliente TEXT,
+        puntuacion_producto INTEGER,
+        puntuacion_servicio INTEGER,
+        puntuacion_delivery INTEGER,
+        resena TEXT,
+        timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+    )''')
+
+    # Pagos
+    c.execute('''CREATE TABLE IF NOT EXISTS pagos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        numero_orden TEXT,
+        metodo TEXT,
+        valor REAL,
+        comprobante_id TEXT,
+        estado TEXT DEFAULT 'pendiente',
+        confirmado_por TEXT,
+        timestamp TEXT DEFAULT CURRENT_TIMESTAMP
+    )''')
+
+    conn.commit()
+    conn.close()
+    print('✅ Base de datos inicializada correctamente')
+
+if __name__ == '__main__':
+    init_database()

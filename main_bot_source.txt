@@ -1,0 +1,2 @@
+﻿# main_bot.py -- Bot principal RODAVI BAR
+print('archivo ok')

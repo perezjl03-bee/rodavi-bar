@@ -1,0 +1,72 @@
+{
+  "categorias": {
+    "micheladas_clasicas": {
+      "nombre": "🍺 Micheladas Clásicas",
+      "productos": [
+        {"id": "MC01", "nombre": "Tradicional", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá", "precio": 3.00, "categoria": "michelada"},
+        {"id": "MC02", "nombre": "Tradicional Grande", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá", "precio": 4.50, "categoria": "michelada"}
+      ]
+    },
+    "micheladas_especiales": {
+      "nombre": "⭐ Micheladas Especiales",
+      "productos": [
+        {"id": "ME01", "nombre": "Rusa", "descripcion": "Cerveza + mango + grosella + ciruela + naranja + vodka", "precio": 3.50, "categoria": "michelada"},
+        {"id": "ME02", "nombre": "Glacial", "descripcion": "Cerveza + mango + grosella + ciruela + naranja + menta", "precio": 3.50, "categoria": "michelada"},
+        {"id": "ME03", "nombre": "Luna Azul", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá + curaçao azul", "precio": 3.50, "categoria": "michelada"},
+        {"id": "ME04", "nombre": "Luna Morada", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá + uva + tequila", "precio": 3.50, "categoria": "michelada"}
+      ]
+    },
+    "micheladas_sin_alcohol": {
+      "nombre": "🚫 Micheladas Sin Alcohol",
+      "productos": [
+        {"id": "MSA01", "nombre": "Michelada Sin Alcohol", "descripcion": "La misma experiencia sin alcohol", "precio": 2.50, "categoria": "michelada"}
+      ]
+    },
+    "granizados": {
+      "nombre": "❄️ Granizados Naturales",
+      "productos": [
+        {"id": "GR01", "nombre": "Granizado Pequeño", "descripcion": "10 oz — Sabores: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo", "precio": 1.50, "categoria": "granizado"},
+        {"id": "GR02", "nombre": "Granizado Mediano", "descripcion": "12 oz — Sabores: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo", "precio": 2.00, "categoria": "granizado"},
+        {"id": "GR03", "nombre": "Granizado Grande", "descripcion": "14 oz — Sabores: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo", "precio": 2.50, "categoria": "granizado"}
+      ]
+    },
+    "jugos": {
+      "nombre": "🥤 Jugos Naturales",
+      "productos": [
+        {"id": "JU01", "nombre": "Jugo Natural", "descripcion": "14 oz — Sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana", "precio": 1.25, "categoria": "jugo"}
+      ]
+    },
+    "batidos": {
+      "nombre": "🥛 Batidos",
+      "productos": [
+        {"id": "BA01", "nombre": "Batido con Leche", "descripcion": "14 oz — Sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana", "precio": 1.50, "categoria": "batido"},
+        {"id": "BA02", "nombre": "Batido con Yogurt", "descripcion": "14 oz — Sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana", "precio": 1.50, "categoria": "batido"}
+      ]
+    },
+    "bebidas_calientes": {
+      "nombre": "☕ Bebidas Calientes",
+      "productos": [
+        {"id": "BC01", "nombre": "Café", "descripcion": "Café caliente", "precio": 0.75, "categoria": "bebida_caliente"},
+        {"id": "BC02", "nombre": "Chocolate", "descripcion": "Chocolate caliente", "precio": 0.75, "categoria": "bebida_caliente"},
+        {"id": "BC03", "nombre": "Té", "descripcion": "Té caliente", "precio": 0.75, "categoria": "bebida_caliente"}
+      ]
+    },
+    "empanadas": {
+      "nombre": "🥟 Empanadas",
+      "productos": [
+        {"id": "EM01", "nombre": "Empanada Hawaiana", "descripcion": "Empanada rellena hawaiana", "precio": 1.00, "categoria": "empanada"},
+        {"id": "EM02", "nombre": "Empanada de Pollo", "descripcion": "Empanada rellena de pollo", "precio": 1.00, "categoria": "empanada"},
+        {"id": "EM03", "nombre": "Empanada de Carne", "descripcion": "Empanada rellena de carne", "precio": 1.00, "categoria": "empanada"},
+        {"id": "EM04", "nombre": "Empanada de Queso", "descripcion": "Empanada rellena de queso", "precio": 0.75, "categoria": "empanada"}
+      ]
+    },
+    "tostadas": {
+      "nombre": "🍞 Tostadas",
+      "productos": [
+        {"id": "TO01", "nombre": "Tostada de Jamón", "descripcion": "Tostada con jamón", "precio": 0.75, "categoria": "tostada"},
+        {"id": "TO02", "nombre": "Tostada de Queso", "descripcion": "Tostada con queso", "precio": 0.75, "categoria": "tostada"},
+        {"id": "TO03", "nombre": "Tostada Mixta", "descripcion": "Tostada con jamón y queso", "precio": 1.25, "categoria": "tostada"}
+      ]
+    }
+  }
+}

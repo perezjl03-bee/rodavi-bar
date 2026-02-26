@@ -1,0 +1,272 @@
+import re
+import sys
+sys.path.insert(0, "C:\\rodavi_bar_bot")
+from modules.module_orders import calcular_tiempo_estimado
+
+_carritos = {}
+
+CATALOGO = [
+    {"nombres": ["michelada tradicional grande", "tradicional grande"], "precio": 4.50, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada tradicional pequena", "michelada tradicional", "tradicional"], "precio": 3.00, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada rusa", "rusa"], "precio": 3.50, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada glacial", "glacial"], "precio": 3.50, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada luna azul", "luna azul"], "precio": 3.50, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada luna morada", "luna morada"], "precio": 3.50, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada sin alcohol", "sin alcohol"], "precio": 2.50, "categoria": "michelada", "sabor": False},
+    {"nombres": ["granizado grande"], "precio": 2.50, "categoria": "granizado", "sabor": True},
+    {"nombres": ["granizado mediano"], "precio": 2.00, "categoria": "granizado", "sabor": True},
+    {"nombres": ["granizado pequeno", "granizado chico", "granizado"], "precio": 1.50, "categoria": "granizado", "sabor": True},
+    {"nombres": ["jugo natural", "jugo"], "precio": 1.25, "categoria": "jugo", "sabor": True},
+    {"nombres": ["batido con yogurt", "batido yogurt"], "precio": 1.50, "categoria": "batido", "sabor": True},
+    {"nombres": ["batido con leche", "batido leche", "batido"], "precio": 1.50, "categoria": "batido", "sabor": True},
+    {"nombres": ["empanada hawaiana"], "precio": 1.00, "categoria": "empanada", "sabor": False},
+    {"nombres": ["empanada de pollo", "empanada pollo"], "precio": 1.00, "categoria": "empanada", "sabor": False},
+    {"nombres": ["empanada de carne", "empanada carne"], "precio": 1.00, "categoria": "empanada", "sabor": False},
+    {"nombres": ["empanada de queso", "empanada queso"], "precio": 0.75, "categoria": "empanada", "sabor": False},
+    {"nombres": ["tostada mixta", "mixta"], "precio": 1.25, "categoria": "tostada", "sabor": False},
+    {"nombres": ["tostada de jamon", "tostada jamon", "jamon"], "precio": 0.75, "categoria": "tostada", "sabor": False},
+    {"nombres": ["tostada de queso", "tostada queso"], "precio": 0.75, "categoria": "tostada", "sabor": False},
+    {"nombres": ["chocolate caliente"], "precio": 0.75, "categoria": "bebida_caliente", "sabor": False},
+    {"nombres": ["cafe caliente", "cafe"], "precio": 0.75, "categoria": "bebida_caliente", "sabor": False},
+    {"nombres": ["te caliente", "te"], "precio": 0.75, "categoria": "bebida_caliente", "sabor": False},
+]
+
+SABORES = ["coco", "fresa", "mango", "pina", "maracuya", "mora",
+           "guanabana", "cafe", "chocolate", "tamarindo", "piña"]
+
+NUMEROS = {
+    "un": 1, "una": 1, "uno": 1,
+    "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
+    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10
+}
+
+# Palabras que contienen "te" pero NO son bebida
+FALSOS_TE = ["quieres", "tienes", "puedes", "deseas", "quieres", "puedes",
+             "nada mas", "nada más", "completo", "siguiente", "siguiente",
+             "perfecto", "excelente", "correcto", "siguiente", "solamente",
+             "unicamente", "únicamente", "atenderte", "ayudarte", "servarte"]
+
+def normalizar(texto: str) -> str:
+    reemplazos = {
+        "á": "a", "é": "e", "í": "i", "ó": "o", "ú": "u",
+        "ñ": "n", "ü": "u", "piña": "pina"
+    }
+    texto = texto.lower().strip()
+    for k, v in reemplazos.items():
+        texto = texto.replace(k, v)
+    return texto
+
+def extraer_cantidad(texto: str) -> tuple:
+    texto = texto.strip()
+    m = re.match(r"^(\d+)\s+", texto)
+    if m:
+        return int(m.group(1)), texto[m.end():]
+    for palabra, valor in NUMEROS.items():
+        if texto.startswith(palabra + " "):
+            return valor, texto[len(palabra)+1:]
+    return 1, texto
+
+PREGUNTAS_INFO = [
+    "que tiene", "que lleva", "como es", "que ingredientes", "cuales son",
+    "que es la", "que es el", "de que es", "como esta hecha", "como esta hecho",
+    "me puedes decir", "me dices", "cuentame", "explicame", "que contiene",
+    "que trae", "que le ponen", "como se prepara"
+]
+
+def es_pregunta_informativa(texto: str) -> bool:
+    texto_lower = normalizar(texto)
+    return any(p in texto_lower for p in PREGUNTAS_INFO)
+
+def detectar_items_en_mensaje(texto_usuario: str) -> list:
+    texto_norm = normalizar(texto_usuario)
+    items_detectados = []
+
+    for producto in CATALOGO:
+        for nombre_clave in producto["nombres"]:
+            nombre_norm = normalizar(nombre_clave)
+
+            # Para "te" y "cafe" verificar contexto para evitar falsos positivos
+            if nombre_norm in ["te", "cafe"]:
+                # Solo detectar si viene con "un/una" o explicitamente
+                patron_explicito = r"\b(un|una|quiero|dame|trae)\s+" + re.escape(nombre_norm) + r"\b"
+                if not re.search(patron_explicito, texto_norm):
+                    continue
+
+            # Tambien buscar con plural (tostada mixta -> tostadas mixtas)
+            nombre_plural = nombre_norm + "s"
+            nombre_plural2 = nombre_norm[:-1] + "as" if nombre_norm.endswith("a") else nombre_norm + "s"
+            coincide = (nombre_norm in texto_norm or
+                        nombre_plural in texto_norm or
+                        nombre_plural2 in texto_norm)
+            if coincide:
+                patron_cantidad = r"(\d+|un|una|uno|dos|tres|cuatro|cinco)\s+(?:" + re.escape(nombre_norm) + r"|" + re.escape(nombre_plural) + r")"
+                m = re.search(patron_cantidad, texto_norm)
+                cantidad = 1
+                if m:
+                    cant_txt = m.group(1)
+                    try:
+                        cantidad = int(cant_txt)
+                    except:
+                        cantidad = NUMEROS.get(cant_txt, 1)
+
+                sabor = None
+                if producto["sabor"]:
+                    for s in SABORES:
+                        if re.search(r"\b" + re.escape(s) + r"\b", texto_norm):
+                            sabor = s.capitalize()
+                            break
+
+                # Nombre limpio sin prefijo un/una
+                nombre_display = re.sub(r"^(un|una)\s+", "", producto["nombres"][0], flags=re.IGNORECASE).strip().title()
+                items_detectados.append({
+                    "nombre": nombre_display,
+                    "precio": producto["precio"],
+                    "cantidad": cantidad,
+                    "categoria": producto["categoria"],
+                    "sabor": sabor
+                })
+                break
+
+    return items_detectados
+
+
+def iniciar_carrito(telegram_id: str):
+    _carritos[telegram_id] = []
+
+def agregar_item(telegram_id: str, nombre: str, precio: float,
+                 cantidad: int, categoria: str, sabor: str = None) -> dict:
+    if telegram_id not in _carritos:
+        _carritos[telegram_id] = []
+    # Si ya existe el mismo producto sin sabor y ahora llega con sabor, actualizar
+    for item in _carritos[telegram_id]:
+        if item["nombre"].lower() == nombre.lower():
+            if sabor and not item.get("sabor"):
+                item["sabor"] = sabor
+                print(f"[CARRITO] Sabor asignado a existente: {nombre} -> {sabor}")
+                return item
+            if item.get("sabor") == sabor:
+                item["cantidad"] += cantidad
+                return item
+    item = {"nombre": nombre, "precio": precio, "cantidad": cantidad,
+            "categoria": categoria, "sabor": sabor}
+    _carritos[telegram_id].append(item)
+    return item
+
+def agregar_desde_mensaje(telegram_id: str, texto_usuario: str) -> list:
+    # No agregar al carrito si es una pregunta informativa
+    if es_pregunta_informativa(texto_usuario):
+        print(f"[CARRITO] Pregunta informativa detectada, no se agrega: {texto_usuario[:50]}")
+        return []
+    items = detectar_items_en_mensaje(texto_usuario)
+    agregados = []
+    for item in items:
+        agregar_item(telegram_id, item["nombre"], item["precio"],
+                     item["cantidad"], item["categoria"], item.get("sabor"))
+        agregados.append(item)
+        sabor_txt = f" ({item['sabor']})" if item.get("sabor") else ""
+        print(f"[CARRITO+] {item['cantidad']}x {item['nombre']}{sabor_txt}")
+    return agregados
+
+def actualizar_sabor(telegram_id: str, sabor: str) -> bool:
+    if telegram_id not in _carritos:
+        return False
+    for item in reversed(_carritos[telegram_id]):
+        if item.get("sabor") is None and item["categoria"] in ["granizado", "jugo", "batido"]:
+            item["sabor"] = sabor.capitalize()
+            print(f"[CARRITO] Sabor actualizado: {item['nombre']} -> {sabor}")
+            return True
+    return False
+
+def tiene_items_sin_sabor(telegram_id: str) -> bool:
+    for item in _carritos.get(telegram_id, []):
+        if item["categoria"] in ["granizado", "jugo", "batido"] and not item.get("sabor"):
+            return True
+    return False
+
+def quitar_item(telegram_id: str, nombre: str) -> bool:
+    if telegram_id not in _carritos:
+        return False
+    antes = len(_carritos[telegram_id])
+    _carritos[telegram_id] = [
+        i for i in _carritos[telegram_id]
+        if nombre.lower() not in i["nombre"].lower()
+    ]
+    return len(_carritos[telegram_id]) < antes
+
+def get_carrito(telegram_id: str) -> list:
+    return _carritos.get(telegram_id, [])
+
+def get_total(telegram_id: str) -> float:
+    return sum(i["precio"] * i["cantidad"] for i in get_carrito(telegram_id))
+
+def get_tiempo(telegram_id: str) -> int:
+    return calcular_tiempo_estimado(get_carrito(telegram_id))
+
+def carrito_vacio(telegram_id: str) -> bool:
+    return len(get_carrito(telegram_id)) == 0
+
+def limpiar_carrito(telegram_id: str):
+    _carritos[telegram_id] = []
+
+def get_resumen_carrito(telegram_id: str, numero_orden: str = None) -> str:
+    items = get_carrito(telegram_id)
+    if not items:
+        return "Carrito vacío."
+    texto = "RESUMEN DE TU PEDIDO\n"
+    if numero_orden:
+        texto += f"Orden: {numero_orden}\n"
+    texto += "---\n"
+    for item in items:
+        subtotal = item["precio"] * item["cantidad"]
+        linea = f"- {item['cantidad']}x {item['nombre']}"
+        if item.get("sabor"):
+            linea += f" ({item['sabor']})"
+        linea += f" - ${subtotal:.2f}"
+        texto += linea + "\n"
+    texto += f"---\nTotal: ${get_total(telegram_id):.2f}\n"
+    texto += f"Tiempo estimado: {get_tiempo(telegram_id)} minutos"
+    return texto
+
+def get_contexto_para_ia(telegram_id: str, numero_orden: str = None) -> str:
+    items = get_carrito(telegram_id)
+    if not items:
+        return "CARRITO: vacío. El cliente aún no ha pedido nada."
+    lineas = []
+    for item in items:
+        linea = f"- {item['cantidad']}x {item['nombre']}"
+        if item.get("sabor"):
+            linea += f" ({item['sabor']})"
+        elif item["categoria"] in ["granizado", "jugo", "batido"]:
+            linea += " (SABOR PENDIENTE)"
+        linea += f" ${item['precio'] * item['cantidad']:.2f}"
+        lineas.append(linea)
+    total = get_total(telegram_id)
+    tiempo = get_tiempo(telegram_id)
+    ctx = "CARRITO ACTUAL - SIEMPRE INCLUYE TODOS ESTOS ITEMS EN EL RESUMEN:\n"
+    ctx += "\n".join(lineas)
+    ctx += f"\nSubtotal: ${total:.2f}"
+    ctx += f"\nTiempo estimado: {tiempo} minutos"
+    if numero_orden:
+        ctx += f"\nNúmero de orden: {numero_orden}"
+    return ctx
+
+
+if __name__ == "__main__":
+    print("=== PRUEBA CARRITO ===")
+    tid = "test"
+    iniciar_carrito(tid)
+    casos = [
+        "una michelada glacial",
+        "un granizado pequeno de mora",
+        "un jugo de fresa",
+        "dos empanadas de pollo",
+        "una tostada mixta",
+        "un cafe",
+        "un te",
+    ]
+    for caso in casos:
+        agregar_desde_mensaje(tid, caso)
+    print()
+    print(get_resumen_carrito(tid, "RDB-20260222-1234"))
+    print()
+    print(get_contexto_para_ia(tid, "RDB-20260222-1234"))
