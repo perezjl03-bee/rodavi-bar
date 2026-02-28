@@ -1,71 +1,230 @@
 {
   "categorias": {
     "micheladas_clasicas": {
-      "nombre": "🍺 Micheladas Clásicas",
+      "nombre": "MICHELADAS CLÁSICAS",
       "productos": [
-        {"id": "MC01", "nombre": "Tradicional", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá", "precio": 3.00, "categoria": "michelada"},
-        {"id": "MC02", "nombre": "Tradicional Grande", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá", "precio": 4.50, "categoria": "michelada"}
+        {
+          "id": "mic_trad_pq",
+          "nombre": "Michelada Tradicional Pequeña",
+          "precio": 3.00,
+          "categoria": "michelada",
+          "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá",
+          "disponible": true
+        },
+        {
+          "id": "mic_trad_gr",
+          "nombre": "Michelada Tradicional Grande",
+          "precio": 4.50,
+          "categoria": "michelada",
+          "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá",
+          "disponible": true
+        },
+        {
+          "id": "mic_sin_alc",
+          "nombre": "Michelada Sin Alcohol",
+          "precio": 2.50,
+          "categoria": "michelada",
+          "descripcion": "Igual que la tradicional pero sin cerveza, base de agua mineral",
+          "disponible": true
+        }
       ]
     },
     "micheladas_especiales": {
-      "nombre": "⭐ Micheladas Especiales",
+      "nombre": "MICHELADAS ESPECIALES",
       "productos": [
-        {"id": "ME01", "nombre": "Rusa", "descripcion": "Cerveza + mango + grosella + ciruela + naranja + vodka", "precio": 3.50, "categoria": "michelada"},
-        {"id": "ME02", "nombre": "Glacial", "descripcion": "Cerveza + mango + grosella + ciruela + naranja + menta", "precio": 3.50, "categoria": "michelada"},
-        {"id": "ME03", "nombre": "Luna Azul", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá + curaçao azul", "precio": 3.50, "categoria": "michelada"},
-        {"id": "ME04", "nombre": "Luna Morada", "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá + uva + tequila", "precio": 3.50, "categoria": "michelada"}
-      ]
-    },
-    "micheladas_sin_alcohol": {
-      "nombre": "🚫 Micheladas Sin Alcohol",
-      "productos": [
-        {"id": "MSA01", "nombre": "Michelada Sin Alcohol", "descripcion": "La misma experiencia sin alcohol", "precio": 2.50, "categoria": "michelada"}
+        {
+          "id": "mic_rusa",
+          "nombre": "Michelada Rusa",
+          "precio": 3.50,
+          "categoria": "michelada",
+          "descripcion": "Cerveza + mango + grosella + ciruela + naranja + vodka",
+          "disponible": true
+        },
+        {
+          "id": "mic_glacial",
+          "nombre": "Michelada Glacial",
+          "precio": 3.50,
+          "categoria": "michelada",
+          "descripcion": "Cerveza + mango + grosella + ciruela + naranja + menta",
+          "disponible": true
+        },
+        {
+          "id": "mic_luna_azul",
+          "nombre": "Michelada Luna Azul",
+          "precio": 3.50,
+          "categoria": "michelada",
+          "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá + curaçao azul",
+          "disponible": true
+        },
+        {
+          "id": "mic_luna_morada",
+          "nombre": "Michelada Luna Morada",
+          "precio": 3.50,
+          "categoria": "michelada",
+          "descripcion": "Cerveza + mango + grosella + ciruela + maracuyá + uva + tequila",
+          "disponible": true
+        }
       ]
     },
     "granizados": {
-      "nombre": "❄️ Granizados Naturales",
+      "nombre": "GRANIZADOS NATURALES",
+      "sabores": ["Coco", "Fresa", "Mango", "Piña", "Maracuyá", "Mora", "Guanábana", "Café", "Chocolate", "Tamarindo"],
       "productos": [
-        {"id": "GR01", "nombre": "Granizado Pequeño", "descripcion": "10 oz — Sabores: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo", "precio": 1.50, "categoria": "granizado"},
-        {"id": "GR02", "nombre": "Granizado Mediano", "descripcion": "12 oz — Sabores: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo", "precio": 2.00, "categoria": "granizado"},
-        {"id": "GR03", "nombre": "Granizado Grande", "descripcion": "14 oz — Sabores: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo", "precio": 2.50, "categoria": "granizado"}
+        {
+          "id": "gran_pq",
+          "nombre": "Granizado Pequeño",
+          "precio": 1.50,
+          "categoria": "granizado",
+          "descripcion": "10 oz — elige tu sabor",
+          "disponible": true
+        },
+        {
+          "id": "gran_md",
+          "nombre": "Granizado Mediano",
+          "precio": 2.00,
+          "categoria": "granizado",
+          "descripcion": "12 oz — elige tu sabor",
+          "disponible": true
+        },
+        {
+          "id": "gran_gr",
+          "nombre": "Granizado Grande",
+          "precio": 2.50,
+          "categoria": "granizado",
+          "descripcion": "14 oz — elige tu sabor",
+          "disponible": true
+        }
       ]
     },
     "jugos": {
-      "nombre": "🥤 Jugos Naturales",
+      "nombre": "JUGOS NATURALES",
+      "sabores": ["Fresa", "Mango", "Piña", "Maracuyá", "Mora", "Guanábana"],
       "productos": [
-        {"id": "JU01", "nombre": "Jugo Natural", "descripcion": "14 oz — Sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana", "precio": 1.25, "categoria": "jugo"}
+        {
+          "id": "jugo_nat",
+          "nombre": "Jugo Natural",
+          "precio": 1.25,
+          "categoria": "jugo",
+          "descripcion": "14 oz — elige tu sabor",
+          "disponible": true
+        }
       ]
     },
     "batidos": {
-      "nombre": "🥛 Batidos",
+      "nombre": "BATIDOS",
+      "sabores": ["Fresa", "Mango", "Piña", "Mora", "Guanábana", "Mamey", "Aguacate", "Oreo"],
       "productos": [
-        {"id": "BA01", "nombre": "Batido con Leche", "descripcion": "14 oz — Sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana", "precio": 1.50, "categoria": "batido"},
-        {"id": "BA02", "nombre": "Batido con Yogurt", "descripcion": "14 oz — Sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana", "precio": 1.50, "categoria": "batido"}
+        {
+          "id": "batido_leche",
+          "nombre": "Batido con Leche",
+          "precio": 1.50,
+          "categoria": "batido",
+          "descripcion": "14 oz — elige tu sabor",
+          "disponible": true
+        },
+        {
+          "id": "batido_yogurt",
+          "nombre": "Batido con Yogurt",
+          "precio": 1.50,
+          "categoria": "batido",
+          "descripcion": "14 oz — elige tu sabor",
+          "disponible": true
+        }
       ]
     },
     "bebidas_calientes": {
-      "nombre": "☕ Bebidas Calientes",
+      "nombre": "BEBIDAS CALIENTES",
       "productos": [
-        {"id": "BC01", "nombre": "Café", "descripcion": "Café caliente", "precio": 0.75, "categoria": "bebida_caliente"},
-        {"id": "BC02", "nombre": "Chocolate", "descripcion": "Chocolate caliente", "precio": 0.75, "categoria": "bebida_caliente"},
-        {"id": "BC03", "nombre": "Té", "descripcion": "Té caliente", "precio": 0.75, "categoria": "bebida_caliente"}
+        {
+          "id": "cafe",
+          "nombre": "Café",
+          "precio": 0.75,
+          "categoria": "bebida_caliente",
+          "descripcion": "Café caliente",
+          "disponible": true
+        },
+        {
+          "id": "te",
+          "nombre": "Té",
+          "precio": 0.75,
+          "categoria": "bebida_caliente",
+          "descripcion": "Té caliente",
+          "disponible": true
+        },
+        {
+          "id": "chocolate",
+          "nombre": "Chocolate Caliente",
+          "precio": 0.75,
+          "categoria": "bebida_caliente",
+          "descripcion": "Chocolate caliente",
+          "disponible": true
+        }
       ]
     },
     "empanadas": {
-      "nombre": "🥟 Empanadas",
+      "nombre": "EMPANADAS",
       "productos": [
-        {"id": "EM01", "nombre": "Empanada Hawaiana", "descripcion": "Empanada rellena hawaiana", "precio": 1.00, "categoria": "empanada"},
-        {"id": "EM02", "nombre": "Empanada de Pollo", "descripcion": "Empanada rellena de pollo", "precio": 1.00, "categoria": "empanada"},
-        {"id": "EM03", "nombre": "Empanada de Carne", "descripcion": "Empanada rellena de carne", "precio": 1.00, "categoria": "empanada"},
-        {"id": "EM04", "nombre": "Empanada de Queso", "descripcion": "Empanada rellena de queso", "precio": 0.75, "categoria": "empanada"}
+        {
+          "id": "emp_pollo",
+          "nombre": "Empanada de Pollo",
+          "precio": 1.00,
+          "categoria": "empanada",
+          "descripcion": "Empanada rellena de pollo",
+          "disponible": true
+        },
+        {
+          "id": "emp_carne",
+          "nombre": "Empanada de Carne",
+          "precio": 1.00,
+          "categoria": "empanada",
+          "descripcion": "Empanada rellena de carne",
+          "disponible": true
+        },
+        {
+          "id": "emp_hawaiana",
+          "nombre": "Empanada Hawaiana",
+          "precio": 1.00,
+          "categoria": "empanada",
+          "descripcion": "Empanada estilo hawaiano",
+          "disponible": true
+        },
+        {
+          "id": "emp_queso",
+          "nombre": "Empanada de Queso",
+          "precio": 0.75,
+          "categoria": "empanada",
+          "descripcion": "Empanada rellena de queso",
+          "disponible": true
+        }
       ]
     },
     "tostadas": {
-      "nombre": "🍞 Tostadas",
+      "nombre": "TOSTADAS",
       "productos": [
-        {"id": "TO01", "nombre": "Tostada de Jamón", "descripcion": "Tostada con jamón", "precio": 0.75, "categoria": "tostada"},
-        {"id": "TO02", "nombre": "Tostada de Queso", "descripcion": "Tostada con queso", "precio": 0.75, "categoria": "tostada"},
-        {"id": "TO03", "nombre": "Tostada Mixta", "descripcion": "Tostada con jamón y queso", "precio": 1.25, "categoria": "tostada"}
+        {
+          "id": "tos_jamon",
+          "nombre": "Tostada de Jamón",
+          "precio": 0.75,
+          "categoria": "tostada",
+          "descripcion": "Tostada con jamón",
+          "disponible": true
+        },
+        {
+          "id": "tos_queso",
+          "nombre": "Tostada de Queso",
+          "precio": 0.75,
+          "categoria": "tostada",
+          "descripcion": "Tostada con queso",
+          "disponible": true
+        },
+        {
+          "id": "tos_mixta",
+          "nombre": "Tostada Mixta",
+          "precio": 1.25,
+          "categoria": "tostada",
+          "descripcion": "Tostada con jamón y queso",
+          "disponible": true
+        }
       ]
     }
   }

@@ -58,5 +58,31 @@ def get_menu_para_ia() -> str:
             texto += f"- {p['nombre']}: ${p['precio']:.2f} ({p['descripcion']})\n"
     return texto
 
+
+def get_menu_texto_para_ia() -> str:
+    """Genera el texto del menú desde menu.json para inyectarlo al contexto de la IA.
+    Esta es la ÚNICA fuente de verdad del menú. Si cambias un precio en menu.json,
+    la IA lo refleja automáticamente sin tocar código Python."""
+    try:
+        menu = cargar_menu()
+    except Exception as e:
+        print(f"[MENU] Error al cargar menu.json: {e}")
+        return "MENÚ NO DISPONIBLE — contactar al administrador."
+
+    lineas = ["MENU RODAVI BAR:\n"]
+
+    for cat in menu["categorias"].values():
+        lineas.append(cat["nombre"] + ":")
+        sabores = cat.get("sabores")
+        for p in cat["productos"]:
+            if not p.get("disponible", True):
+                continue
+            lineas.append(f"- {p['nombre']}: ${p['precio']:.2f}")
+        if sabores:
+            lineas.append("Sabores: " + ", ".join(sabores))
+        lineas.append("")
+
+    return "\n".join(lineas)
+
 if __name__ == '__main__':
     print(get_menu_texto())

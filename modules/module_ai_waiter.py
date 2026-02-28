@@ -4,6 +4,7 @@ from groq import Groq
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import GROQ_API_KEY, GROQ_MODEL
+from modules.module_menu import get_menu_texto_para_ia
 
 client = Groq(api_key=GROQ_API_KEY)
 
@@ -18,50 +19,8 @@ INGREDIENTES DE MICHELADAS (usa esto cuando el cliente pregunte):
 NUNCA inventes ingredientes. SOLO usa esta lista.
 """
 
-MENU_TEXTO = """MENU RODAVI BAR:
-
-MICHELADAS CLASICAS:
-- Michelada Tradicional Pequena: $3.00
-- Michelada Tradicional Grande: $4.50
-- Michelada Sin Alcohol: $2.50
-
-MICHELADAS ESPECIALES ($3.50 c/u):
-- Michelada Rusa
-- Michelada Glacial
-- Michelada Luna Azul
-- Michelada Luna Morada
-
-GRANIZADOS:
-- Granizado Pequeno: $1.50
-- Granizado Mediano: $2.00
-- Granizado Grande: $2.50
-Sabores: Coco, Fresa, Mango, Pina, Maracuya, Mora, Guanabana, Cafe, Chocolate, Tamarindo
-
-JUGOS NATURALES ($1.25):
-Sabores: Fresa, Mango, Pina, Maracuya, Mora, Guanabana
-
-BATIDOS ($1.50):
-- Con Leche
-- Con Yogurt
-Sabores: Fresa, Mango, Pina, Mora, Guanabana, Mamey, Aguacate, Oreo
-
-BEBIDAS CALIENTES ($0.75 c/u):
-- Cafe
-- Te
-- Chocolate Caliente
-
-EMPANADAS:
-- Empanada de Pollo: $1.00
-- Empanada de Carne: $1.00
-- Empanada Hawaiana: $1.00
-- Empanada de Queso: $0.75
-
-TOSTADAS:
-- Tostada de Jamon: $0.75
-- Tostada de Queso: $0.75
-- Tostada Mixta: $1.25
-"""
-
+# El menú se carga desde data/menu.json — edita ese archivo para cambiar precios o productos
+MENU_TEXTO = get_menu_texto_para_ia()
 SYSTEM_PROMPT = """Eres el asistente virtual de RODAVI BAR.
 Calle Federico Paez S/No y 24 de mayo, Tosagua, Manabi, Ecuador.
 NOMBRE DEL NEGOCIO: RODAVI BAR (nunca digas "Hotel Rodavi")
@@ -113,9 +72,18 @@ SIEMPRE pregunta: "Deseas algo mas o con eso esta tu pedido?"
 NUNCA preguntes tipo de servicio sin antes confirmar el pedido completo.
 
 PASO 5 - RESUMEN:
-Solo cuando el cliente confirme que no quiere mas.
+Cuando el cliente diga "no", "no gracias", "con eso esta", "listo", "eso es todo",
+"nada mas", "solo eso", o cualquier expresion que indique que no quiere agregar mas,
+DEBES mostrar el resumen completo del pedido ANTES de despedirte o preguntar otra cosa.
+NUNCA te despidas sin antes mostrar el resumen si hay items en el carrito.
 USA EXACTAMENTE el CARRITO ACTUAL inyectado. NUNCA cambies cantidades ni items.
 INCLUYE el numero de orden si ya fue generado.
+Formato del resumen:
+"Perfecto! Aqui tu resumen:
+[lista de items del carrito]
+Total: $X.XX
+Tiempo estimado: X minutos"
+Inmediatamente despues del resumen, pasa al PASO 6.
 
 TIEMPO (maximo entre items, no suma):
 - Michelada: 4 min primera, +3 cada adicional

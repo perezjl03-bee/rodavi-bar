@@ -42,6 +42,45 @@ NUMEROS = {
     "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10
 }
 
+# Verbos que indican intención de ordenar (para detectar "dame 2", "quiero 2", etc.)
+VERBOS_ORDEN = ["dame", "deme", "quiero", "quisiera", "ponme", "ponme", "agrega", "agrame",
+                "trae", "traeme", "pide", "si dame", "si quiero", "si deme",
+                "si ponme", "si traeme"]
+
+def detectar_cantidad_sola(texto: str) -> int | None:
+    """Detecta mensajes como 'dame 2', 'si dame 2', 'quiero 3', 'dos por favor'.
+    Retorna la cantidad si se detecta, None si el mensaje no es solo una cantidad."""
+    texto_norm = normalizar(texto)
+    
+    # Si contiene un nombre de producto, no es "cantidad sola"
+    for producto in CATALOGO:
+        for nombre in producto["nombres"]:
+            if normalizar(nombre) in texto_norm:
+                return None
+    
+    # Buscar patrón: verbo_orden + número  (ej: "dame 2", "quiero tres")
+    for verbo in VERBOS_ORDEN:
+        if verbo in texto_norm:
+            # Buscar número después del verbo
+            patron = re.escape(verbo) + r"\s+(\d+)"
+            m = re.search(patron, texto_norm)
+            if m:
+                return int(m.group(1))
+            for palabra, valor in NUMEROS.items():
+                if (verbo + " " + palabra) in texto_norm:
+                    return valor
+    
+    # Buscar solo número o palabra numérica sola (ej: "2 por favor", "dos")
+    m = re.match(r"^(\d+)\s*(?:por favor|gracias|nomás|nomas)?$", texto_norm.strip())
+    if m:
+        return int(m.group(1))
+    for palabra, valor in NUMEROS.items():
+        patron = r"^" + re.escape(palabra) + r"\s*(?:por favor|gracias|nomás|nomas)?$"
+        if re.match(patron, texto_norm.strip()):
+            return valor
+    
+    return None
+
 # Palabras que contienen "te" pero NO son bebida
 FALSOS_TE = ["quieres", "tienes", "puedes", "deseas", "quieres", "puedes",
              "nada mas", "nada más", "completo", "siguiente", "siguiente",
@@ -72,7 +111,11 @@ PREGUNTAS_INFO = [
     "que tiene", "que lleva", "como es", "que ingredientes", "cuales son",
     "que es la", "que es el", "de que es", "como esta hecha", "como esta hecho",
     "me puedes decir", "me dices", "cuentame", "explicame", "que contiene",
-    "que trae", "que le ponen", "como se prepara"
+    "que trae", "que le ponen", "como se prepara",
+    # Variantes ecuatorianas y coloquiales
+    "nomas tiene", "nomás tiene", "solo tiene", "solamente tiene",
+    "que nomas", "que nomás", "que solo", "que mas tiene", "que más tiene",
+    "que lleva la", "que lleva el", "tiene la", "tiene el"
 ]
 
 def es_pregunta_informativa(texto: str) -> bool:
@@ -251,6 +294,18 @@ def get_contexto_para_ia(telegram_id: str, numero_orden: str = None) -> str:
     if numero_orden:
         ctx += f"\nNúmero de orden: {numero_orden}"
     return ctx
+
+
+def actualizar_cantidad_ultimo(telegram_id: str, cantidad: int) -> bool:
+    """Actualiza la cantidad del último item agregado al carrito.
+    Se usa cuando el cliente dice 'dame 2' o 'quiero 3' sin mencionar el producto."""
+    items = _carritos.get(telegram_id, [])
+    if not items:
+        return False
+    ultimo = items[-1]
+    ultimo["cantidad"] = cantidad
+    print(f"[CARRITO] Cantidad actualizada: {cantidad}x {ultimo['nombre']}")
+    return True
 
 
 if __name__ == "__main__":

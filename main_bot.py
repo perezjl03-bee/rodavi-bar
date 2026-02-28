@@ -1,6 +1,5 @@
 import sys
 import logging
-import random
 import os
 from datetime import datetime
 
@@ -13,14 +12,16 @@ from telegram.ext import (ApplicationBuilder, CommandHandler, MessageHandler,
 from config import (TELEGRAM_TOKEN, ADMIN_CHAT_ID, PAGO_ESPERA_INICIAL,
                     PAGO_RECORDATORIO, PAGO_MAX_INTENTOS, DESPACHO_RECORDATORIO,
                     MEDIA_PATH)
-from modules.module_database import init_database, guardar_evaluacion
+from modules.module_database import init_database, guardar_evaluacion, guardar_puntuacion_parcial, agregar_resena
 from modules.module_users import get_or_create_user, log_mensaje, update_user_field
 from modules.module_ai_waiter import chat_with_ai
 from modules.module_payments import registrar_pago, confirmar_pago, rechazar_pago
+from modules.module_orders import generar_numero_orden
 from modules.module_cart import (iniciar_carrito, agregar_desde_mensaje,
                                   actualizar_sabor, get_contexto_para_ia,
                                   get_total, get_resumen_carrito,
-                                  limpiar_carrito, SABORES)
+                                  limpiar_carrito, SABORES,
+                                  detectar_cantidad_sola, actualizar_cantidad_ultimo)
 from modules import module_notifications as notif
 
 logging.basicConfig(level=logging.INFO)
@@ -52,8 +53,8 @@ DATOS_BANCO = (
     "El pago es por transferencia bancaria:\n"
     "- Banco Pichincha\n"
     "- Cuenta: 2209790808\n"
-    "- Titular: Francia Avila\n"
-    "Enviame la foto del comprobante."
+    "- Titular: Francia Ávila\n\n"
+    "Envíame la foto del comprobante."
 )
 
 MSG_PAGO_BAR = (
@@ -162,12 +163,6 @@ def nueva_sesion(telegram_id: str):
     estados[telegram_id] = "conversando"
     pedidos_tmp[telegram_id] = {}
     iniciar_carrito(telegram_id)
-
-
-def generar_numero_orden():
-    fecha = datetime.now().strftime("%Y%m%d")
-    num   = random.randint(1000, 9999)
-    return f"RDB-{fecha}-{num}"
 
 
 def teclado_confirmar_pago(numero_orden, telegram_id):
@@ -365,25 +360,21 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ── ESTADOS CONTROLADOS POR CODIGO (sin IA) ──────────────────────────
     # Esperando comentario de evaluacion
     if estado_actual == "evaluando":
-        pedido      = pedidos_tmp.get(telegram_id, {})
-        eval_data   = pedido.get("eval", {})
+        pedido       = pedidos_tmp.get(telegram_id, {})
         numero_orden = pedido.get("numero", "")
-        resena      = None
+        resena       = None
 
-        # Si no es una despedida ni negación, guardar como reseña
+        # Si no es una negacion, guardar como resena
         FRASES_SIN_COMENTARIO = ["no", "nada", "ninguno", "ninguna", "todo bien",
                                   "esta bien", "no tengo", "no hay"]
         if not any(f in texto_norm for f in FRASES_SIN_COMENTARIO):
             resena = texto.strip()
 
-        guardar_evaluacion(
-            numero_orden      = numero_orden,
-            telegram_cliente  = telegram_id,
-            puntuacion_producto = eval_data.get("producto", 0),
-            puntuacion_servicio = eval_data.get("servicio", 0),
-            puntuacion_delivery = eval_data.get("delivery"),
-            resena            = resena
-        )
+        # Las puntuaciones ya estan en la BD (se guardaron con cada boton de estrella).
+        # Aqui solo agregamos la resena final al registro existente.
+        if resena and numero_orden:
+            agregar_resena(numero_orden, resena)
+
         estados[telegram_id] = "conversando"
         msg = "Muchas gracias por tu evaluacion! Nos ayuda mucho a mejorar. "
         if resena:
@@ -497,8 +488,20 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             actualizar_sabor(telegram_id, sabor)
             es_solo_sabor = True
             break
+
     if not es_solo_sabor:
-        agregar_desde_mensaje(telegram_id, texto)
+        # Detectar "dame 2" / "quiero 3" sin nombre de producto
+        # Si el cliente confirma una cantidad sin repetir el producto, actualizamos el último item
+        cantidad_sola = detectar_cantidad_sola(texto)
+        if cantidad_sola is not None:
+            actualizado = actualizar_cantidad_ultimo(telegram_id, cantidad_sola)
+            if actualizado:
+                print(f"[CART] Cantidad sola detectada: {cantidad_sola} → último item actualizado")
+            else:
+                # No había item previo, intentar agregar normalmente
+                agregar_desde_mensaje(telegram_id, texto)
+        else:
+            agregar_desde_mensaje(telegram_id, texto)
 
     numero_orden_actual = pedidos_tmp.get(telegram_id, {}).get("numero", "")
     contexto_carrito    = get_contexto_para_ia(telegram_id, numero_orden_actual)
@@ -669,12 +672,11 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
         numero_orden     = partes[2]
         telegram_cliente = partes[3]
 
-        # Guardar puntuacion parcial en pedidos_tmp
+        # Guardar puntuacion en BD de inmediato — no se pierde si el cliente cierra Telegram
+        guardar_puntuacion_parcial(numero_orden, telegram_cliente, categoria, puntuacion)
+        # Mantener en memoria solo el numero de orden y tipo para el siguiente paso
         if telegram_cliente not in pedidos_tmp:
             pedidos_tmp[telegram_cliente] = {}
-        if "eval" not in pedidos_tmp[telegram_cliente]:
-            pedidos_tmp[telegram_cliente]["eval"] = {}
-        pedidos_tmp[telegram_cliente]["eval"][categoria] = puntuacion
         pedidos_tmp[telegram_cliente]["numero"] = numero_orden
 
         # Editar mensaje para confirmar la seleccion

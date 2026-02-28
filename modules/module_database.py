@@ -93,7 +93,7 @@ def init_database():
 def guardar_evaluacion(numero_orden: str, telegram_cliente: str,
                        puntuacion_producto: int, puntuacion_servicio: int,
                        puntuacion_delivery: int = None, resena: str = None):
-    """Guarda la evaluación del cliente en la base de datos"""
+    """Guarda la evaluacion completa. Se mantiene por compatibilidad."""
     conn = get_connection()
     conn.execute(
         '''INSERT INTO evaluaciones
@@ -105,8 +105,50 @@ def guardar_evaluacion(numero_orden: str, telegram_cliente: str,
     )
     conn.commit()
     conn.close()
-    print(f"[EVAL] Guardada evaluacion orden {numero_orden}: "
-          f"producto={puntuacion_producto} servicio={puntuacion_servicio} "
-          f"delivery={puntuacion_delivery} resena={resena}")
+    print(f"[EVAL] Guardada orden {numero_orden}")
+
+def guardar_puntuacion_parcial(numero_orden: str, telegram_cliente: str,
+                                categoria: str, puntuacion: int):
+    """Guarda cada puntuacion inmediatamente al presionar el boton de estrellas.
+    Si ya existe registro para esa orden lo actualiza, si no lo crea.
+    Asi no se pierden datos si el cliente cierra Telegram a mitad de la evaluacion."""
+    campos_validos = {
+        "producto": "puntuacion_producto",
+        "servicio": "puntuacion_servicio",
+        "delivery": "puntuacion_delivery"
+    }
+    campo_db = campos_validos.get(categoria)
+    if not campo_db:
+        print(f"[EVAL] Categoria no valida: {categoria}")
+        return
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM evaluaciones WHERE numero_orden = ?", (numero_orden,))
+    existe = c.fetchone()
+    if existe:
+        conn.execute(
+            f"UPDATE evaluaciones SET {campo_db} = ? WHERE numero_orden = ?",
+            (puntuacion, numero_orden)
+        )
+        print(f"[EVAL] Actualizado {categoria}={puntuacion} orden {numero_orden}")
+    else:
+        conn.execute(
+            f"INSERT INTO evaluaciones (numero_orden, telegram_cliente, {campo_db}) VALUES (?, ?, ?)",
+            (numero_orden, telegram_cliente, puntuacion)
+        )
+        print(f"[EVAL] Creado registro {categoria}={puntuacion} orden {numero_orden}")
+    conn.commit()
+    conn.close()
+
+def agregar_resena(numero_orden: str, resena: str):
+    """Agrega la resena final a una evaluacion ya guardada en la BD."""
+    conn = get_connection()
+    conn.execute(
+        "UPDATE evaluaciones SET resena = ? WHERE numero_orden = ?",
+        (resena, numero_orden)
+    )
+    conn.commit()
+    conn.close()
+    print(f"[EVAL] Resena guardada orden {numero_orden}")
 if __name__ == '__main__':
     init_database()
