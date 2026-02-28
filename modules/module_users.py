@@ -2,7 +2,8 @@
 import sqlite3
 import sys
 
-sys.path.insert(0, 'C:\\rodavi_bar_bot')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import DB_PATH, ROL_CLIENTE
 
 def get_connection():
@@ -83,12 +84,17 @@ def cambiar_rol(telegram_id: str, nuevo_rol: str):
     conn.close()
 
 def update_user_name(telegram_id: str, nombre: str):
-    conn = sqlite3.connect(DB_PATH)
+    """Guarda el nombre del cliente en la base de datos"""
+    conn = get_connection()                             # ← usa get_connection() consistente
     cursor = conn.cursor()
     cursor.execute(
-        "UPDATE users SET nombre = ? WHERE telegram_id = ?",
+        "UPDATE usuarios SET nombre = ? WHERE telegram_id = ?",  # ← corregido: "usuarios"
         (nombre.strip(), str(telegram_id))
     )
     conn.commit()
+    filas = cursor.rowcount                             # ← verifica que se actualizó algo
     conn.close()
-    print(f"[USER] Nombre guardado: {nombre} para {telegram_id}")
+    if filas > 0:
+        print(f"[USER] Nombre guardado: {nombre} para {telegram_id}")
+    else:
+        print(f"[USER] ADVERTENCIA: no se encontró el usuario {telegram_id} para guardar nombre")

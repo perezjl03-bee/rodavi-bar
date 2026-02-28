@@ -1,7 +1,8 @@
 import sys
 from groq import Groq
 
-sys.path.insert(0, "C:\\rodavi_bar_bot")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import GROQ_API_KEY, GROQ_MODEL
 
 client = Groq(api_key=GROQ_API_KEY)
@@ -42,7 +43,7 @@ Sabores: Fresa, Mango, Pina, Maracuya, Mora, Guanabana
 BATIDOS ($1.50):
 - Con Leche
 - Con Yogurt
-Sabores: Fresa, Mango, Pina, Maracuya, Mora, Guanabana
+Sabores: Fresa, Mango, Pina, Mora, Guanabana, Mamey, Aguacate, Oreo
 
 BEBIDAS CALIENTES ($0.75 c/u):
 - Cafe

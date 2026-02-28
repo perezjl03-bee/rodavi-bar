@@ -1,7 +1,8 @@
 # module_notifications.py — Notificaciones internas RODAVI BAR
 import sys
 
-sys.path.insert(0, 'C:\\rodavi_bar_bot')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import ADMIN_CHAT_ID
 
 # Este módulo usa el bot de Telegram para enviar mensajes

@@ -4,7 +4,8 @@ import sqlite3
 import os
 import sys
 
-sys.path.insert(0, 'C:\\rodavi_bar_bot')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import DB_PATH
 
 def get_connection():
@@ -89,6 +90,23 @@ def init_database():
     conn.commit()
     conn.close()
     print('✅ Base de datos inicializada correctamente')
-
+def guardar_evaluacion(numero_orden: str, telegram_cliente: str,
+                       puntuacion_producto: int, puntuacion_servicio: int,
+                       puntuacion_delivery: int = None, resena: str = None):
+    """Guarda la evaluación del cliente en la base de datos"""
+    conn = get_connection()
+    conn.execute(
+        '''INSERT INTO evaluaciones
+           (numero_orden, telegram_cliente, puntuacion_producto,
+            puntuacion_servicio, puntuacion_delivery, resena)
+           VALUES (?, ?, ?, ?, ?, ?)''',
+        (numero_orden, telegram_cliente, puntuacion_producto,
+         puntuacion_servicio, puntuacion_delivery, resena)
+    )
+    conn.commit()
+    conn.close()
+    print(f"[EVAL] Guardada evaluacion orden {numero_orden}: "
+          f"producto={puntuacion_producto} servicio={puntuacion_servicio} "
+          f"delivery={puntuacion_delivery} resena={resena}")
 if __name__ == '__main__':
     init_database()

@@ -2,7 +2,8 @@
 import json
 import sys
 
-sys.path.insert(0, 'C:\\rodavi_bar_bot')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import MENU_PATH
 
 def cargar_menu() -> dict:

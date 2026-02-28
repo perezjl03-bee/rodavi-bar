@@ -1,6 +1,7 @@
 import re
 import sys
-sys.path.insert(0, "C:\\rodavi_bar_bot")
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from modules.module_orders import calcular_tiempo_estimado
 
 _carritos = {}
@@ -32,7 +33,8 @@ CATALOGO = [
 ]
 
 SABORES = ["coco", "fresa", "mango", "pina", "maracuya", "mora",
-           "guanabana", "cafe", "chocolate", "tamarindo", "piña"]
+           "guanabana", "cafe", "chocolate", "tamarindo", "piña",
+           "mamey", "aguacate", "oreo"]
 
 NUMEROS = {
     "un": 1, "una": 1, "uno": 1,

@@ -2,7 +2,8 @@
 import sqlite3
 import sys
 
-sys.path.insert(0, 'C:\\rodavi_bar_bot')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import (DB_PATH, BANCO_PICHINCHA_CUENTA, BANCO_TITULAR,
                     CEDULA_PARA_OTROS_BANCOS)
 
