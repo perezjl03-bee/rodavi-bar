@@ -1,3 +1,4 @@
+# module_cart.py — Carrito de compras RODAVI BAR
 import re
 import sys
 from pathlib import Path
@@ -42,8 +43,7 @@ NUMEROS = {
     "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10
 }
 
-# Verbos que indican intención de ordenar (para detectar "dame 2", "quiero 2", etc.)
-VERBOS_ORDEN = ["dame", "deme", "quiero", "quisiera", "ponme", "ponme", "agrega", "agrame",
+VERBOS_ORDEN = ["dame", "deme", "quiero", "quisiera", "ponme", "agrega", "agrame",
                 "trae", "traeme", "pide", "si dame", "si quiero", "si deme",
                 "si ponme", "si traeme"]
 
@@ -51,17 +51,16 @@ def detectar_cantidad_sola(texto: str) -> int | None:
     """Detecta mensajes como 'dame 2', 'si dame 2', 'quiero 3', 'dos por favor'.
     Retorna la cantidad si se detecta, None si el mensaje no es solo una cantidad."""
     texto_norm = normalizar(texto)
-    
+
     # Si contiene un nombre de producto, no es "cantidad sola"
     for producto in CATALOGO:
         for nombre in producto["nombres"]:
             if normalizar(nombre) in texto_norm:
                 return None
-    
-    # Buscar patrón: verbo_orden + número  (ej: "dame 2", "quiero tres")
+
+    # Buscar patrón: verbo_orden + número (ej: "dame 2", "quiero tres")
     for verbo in VERBOS_ORDEN:
         if verbo in texto_norm:
-            # Buscar número después del verbo
             patron = re.escape(verbo) + r"\s+(\d+)"
             m = re.search(patron, texto_norm)
             if m:
@@ -69,8 +68,8 @@ def detectar_cantidad_sola(texto: str) -> int | None:
             for palabra, valor in NUMEROS.items():
                 if (verbo + " " + palabra) in texto_norm:
                     return valor
-    
-    # Buscar solo número o palabra numérica sola (ej: "2 por favor", "dos")
+
+    # Buscar solo número o palabra numérica sola
     m = re.match(r"^(\d+)\s*(?:por favor|gracias|nomás|nomas)?$", texto_norm.strip())
     if m:
         return int(m.group(1))
@@ -78,14 +77,15 @@ def detectar_cantidad_sola(texto: str) -> int | None:
         patron = r"^" + re.escape(palabra) + r"\s*(?:por favor|gracias|nomás|nomas)?$"
         if re.match(patron, texto_norm.strip()):
             return valor
-    
+
     return None
 
+
 # Palabras que contienen "te" pero NO son bebida
-FALSOS_TE = ["quieres", "tienes", "puedes", "deseas", "quieres", "puedes",
-             "nada mas", "nada más", "completo", "siguiente", "siguiente",
-             "perfecto", "excelente", "correcto", "siguiente", "solamente",
+FALSOS_TE = ["quieres", "tienes", "puedes", "deseas", "nada mas", "nada más", "completo",
+             "siguiente", "perfecto", "excelente", "correcto", "solamente",
              "unicamente", "únicamente", "atenderte", "ayudarte", "servarte"]
+
 
 def normalizar(texto: str) -> str:
     reemplazos = {
@@ -97,6 +97,7 @@ def normalizar(texto: str) -> str:
         texto = texto.replace(k, v)
     return texto
 
+
 def extraer_cantidad(texto: str) -> tuple:
     texto = texto.strip()
     m = re.match(r"^(\d+)\s+", texto)
@@ -107,6 +108,7 @@ def extraer_cantidad(texto: str) -> tuple:
             return valor, texto[len(palabra)+1:]
     return 1, texto
 
+
 PREGUNTAS_INFO = [
     "que tiene", "que lleva", "como es", "que ingredientes", "cuales son",
     "que es la", "que es el", "de que es", "como esta hecha", "como esta hecho",
@@ -115,12 +117,35 @@ PREGUNTAS_INFO = [
     # Variantes ecuatorianas y coloquiales
     "nomas tiene", "nomás tiene", "solo tiene", "solamente tiene",
     "que nomas", "que nomás", "que solo", "que mas tiene", "que más tiene",
-    "que lleva la", "que lleva el", "tiene la", "tiene el"
+    "que lleva la", "que lleva el", "tiene la", "tiene el",
 ]
 
+
 def es_pregunta_informativa(texto: str) -> bool:
+    """
+    Detecta si el mensaje es una consulta informativa sobre un producto
+    (NO debe agregarse al carrito).
+
+    Cubre dos casos:
+    1. Frases directas: "que tiene la michelada rusa?"
+    2. Seguimiento contextual: "Y la rusa?", "Y el glacial?", "También la luna azul?"
+
+    Para el caso 2 se usa re.match con inicio de mensaje para evitar falsos
+    positivos en pedidos reales como "quiero una rusa y la luna azul".
+    """
     texto_lower = normalizar(texto)
-    return any(p in texto_lower for p in PREGUNTAS_INFO)
+
+    # Caso 1: frases informativas directas
+    if any(p in texto_lower for p in PREGUNTAS_INFO):
+        return True
+
+    # Caso 2: seguimiento contextual — mensaje que EMPIEZA con "y la/el/esa/ese"
+    # "Y la rusa?" → True  |  "quiero una y la otra" → False (no empieza con "y la")
+    if re.match(r'^(y|tambien)\s+(la|el|esa|ese|las|los)\s+\S', texto_lower):
+        return True
+
+    return False
+
 
 def detectar_items_en_mensaje(texto_usuario: str) -> list:
     texto_norm = normalizar(texto_usuario)
@@ -132,26 +157,25 @@ def detectar_items_en_mensaje(texto_usuario: str) -> list:
 
             # Para "te" y "cafe" verificar contexto para evitar falsos positivos
             if nombre_norm in ["te", "cafe"]:
-                # Solo detectar si viene con "un/una" o explicitamente
                 patron_explicito = r"\b(un|una|quiero|dame|trae)\s+" + re.escape(nombre_norm) + r"\b"
                 if not re.search(patron_explicito, texto_norm):
                     continue
 
-            # Tambien buscar con plural (tostada mixta -> tostadas mixtas)
-            nombre_plural = nombre_norm + "s"
+            nombre_plural  = nombre_norm + "s"
             nombre_plural2 = nombre_norm[:-1] + "as" if nombre_norm.endswith("a") else nombre_norm + "s"
             coincide = (nombre_norm in texto_norm or
                         nombre_plural in texto_norm or
                         nombre_plural2 in texto_norm)
             if coincide:
-                patron_cantidad = r"(\d+|un|una|uno|dos|tres|cuatro|cinco)\s+(?:" + re.escape(nombre_norm) + r"|" + re.escape(nombre_plural) + r")"
+                patron_cantidad = (r"(\d+|un|una|uno|dos|tres|cuatro|cinco)\s+(?:"
+                                   + re.escape(nombre_norm) + r"|" + re.escape(nombre_plural) + r")")
                 m = re.search(patron_cantidad, texto_norm)
                 cantidad = 1
                 if m:
                     cant_txt = m.group(1)
                     try:
                         cantidad = int(cant_txt)
-                    except:
+                    except Exception:
                         cantidad = NUMEROS.get(cant_txt, 1)
 
                 sabor = None
@@ -161,8 +185,8 @@ def detectar_items_en_mensaje(texto_usuario: str) -> list:
                             sabor = s.capitalize()
                             break
 
-                # Nombre limpio sin prefijo un/una
-                nombre_display = re.sub(r"^(un|una)\s+", "", producto["nombres"][0], flags=re.IGNORECASE).strip().title()
+                nombre_display = re.sub(r"^(un|una)\s+", "", producto["nombres"][0],
+                                        flags=re.IGNORECASE).strip().title()
                 items_detectados.append({
                     "nombre": nombre_display,
                     "precio": producto["precio"],
@@ -178,11 +202,11 @@ def detectar_items_en_mensaje(texto_usuario: str) -> list:
 def iniciar_carrito(telegram_id: str):
     _carritos[telegram_id] = []
 
+
 def agregar_item(telegram_id: str, nombre: str, precio: float,
                  cantidad: int, categoria: str, sabor: str = None) -> dict:
     if telegram_id not in _carritos:
         _carritos[telegram_id] = []
-    # Si ya existe el mismo producto sin sabor y ahora llega con sabor, actualizar
     for item in _carritos[telegram_id]:
         if item["nombre"].lower() == nombre.lower():
             if sabor and not item.get("sabor"):
@@ -196,6 +220,7 @@ def agregar_item(telegram_id: str, nombre: str, precio: float,
             "categoria": categoria, "sabor": sabor}
     _carritos[telegram_id].append(item)
     return item
+
 
 def agregar_desde_mensaje(telegram_id: str, texto_usuario: str) -> list:
     # No agregar al carrito si es una pregunta informativa
@@ -212,6 +237,7 @@ def agregar_desde_mensaje(telegram_id: str, texto_usuario: str) -> list:
         print(f"[CARRITO+] {item['cantidad']}x {item['nombre']}{sabor_txt}")
     return agregados
 
+
 def actualizar_sabor(telegram_id: str, sabor: str) -> bool:
     if telegram_id not in _carritos:
         return False
@@ -222,11 +248,13 @@ def actualizar_sabor(telegram_id: str, sabor: str) -> bool:
             return True
     return False
 
+
 def tiene_items_sin_sabor(telegram_id: str) -> bool:
     for item in _carritos.get(telegram_id, []):
         if item["categoria"] in ["granizado", "jugo", "batido"] and not item.get("sabor"):
             return True
     return False
+
 
 def quitar_item(telegram_id: str, nombre: str) -> bool:
     if telegram_id not in _carritos:
@@ -238,20 +266,26 @@ def quitar_item(telegram_id: str, nombre: str) -> bool:
     ]
     return len(_carritos[telegram_id]) < antes
 
+
 def get_carrito(telegram_id: str) -> list:
     return _carritos.get(telegram_id, [])
+
 
 def get_total(telegram_id: str) -> float:
     return sum(i["precio"] * i["cantidad"] for i in get_carrito(telegram_id))
 
+
 def get_tiempo(telegram_id: str) -> int:
     return calcular_tiempo_estimado(get_carrito(telegram_id))
+
 
 def carrito_vacio(telegram_id: str) -> bool:
     return len(get_carrito(telegram_id)) == 0
 
+
 def limpiar_carrito(telegram_id: str):
     _carritos[telegram_id] = []
+
 
 def get_resumen_carrito(telegram_id: str, numero_orden: str = None) -> str:
     items = get_carrito(telegram_id)
@@ -271,6 +305,7 @@ def get_resumen_carrito(telegram_id: str, numero_orden: str = None) -> str:
     texto += f"---\nTotal: ${get_total(telegram_id):.2f}\n"
     texto += f"Tiempo estimado: {get_tiempo(telegram_id)} minutos"
     return texto
+
 
 def get_contexto_para_ia(telegram_id: str, numero_orden: str = None) -> str:
     items = get_carrito(telegram_id)
@@ -297,8 +332,7 @@ def get_contexto_para_ia(telegram_id: str, numero_orden: str = None) -> str:
 
 
 def actualizar_cantidad_ultimo(telegram_id: str, cantidad: int) -> bool:
-    """Actualiza la cantidad del último item agregado al carrito.
-    Se usa cuando el cliente dice 'dame 2' o 'quiero 3' sin mencionar el producto."""
+    """Actualiza la cantidad del último item agregado al carrito."""
     items = _carritos.get(telegram_id, [])
     if not items:
         return False
@@ -314,16 +348,15 @@ if __name__ == "__main__":
     iniciar_carrito(tid)
     casos = [
         "una michelada glacial",
+        "Y la rusa?",           # ← debe ser informativa, NO agregar al carrito
+        "Y el glacial?",        # ← ídem
+        "dame 2 micheladas tradicionales",
         "un granizado pequeno de mora",
-        "un jugo de fresa",
-        "dos empanadas de pollo",
-        "una tostada mixta",
-        "un cafe",
-        "un te",
     ]
     for caso in casos:
-        agregar_desde_mensaje(tid, caso)
+        print(f"\nTexto: '{caso}'")
+        print(f"  Informativa: {es_pregunta_informativa(caso)}")
+        resultado = agregar_desde_mensaje(tid, caso)
+        print(f"  Agregado: {resultado}")
     print()
-    print(get_resumen_carrito(tid, "RDB-20260222-1234"))
-    print()
-    print(get_contexto_para_ia(tid, "RDB-20260222-1234"))
+    print(get_resumen_carrito(tid, "RDB-TEST-0001"))

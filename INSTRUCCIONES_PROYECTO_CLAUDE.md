@@ -248,7 +248,6 @@ El archivo `.env` contiene:
 
 ### Cómo inicio cada sesión contigo:
 - Te digo en qué módulo voy a trabajar
-- Te pego el código actual de ese archivo
 - Te describo el problema o lo que quiero mejorar
 - Tú me das el archivo completo corregido/mejorado
 
@@ -268,5 +267,5 @@ El archivo `.env` contiene:
 - ⚠️ Pedidos necesita ajustes menores
 - ❌ module_delivery.py — falta crear
 - ❌ module_reports.py — falta crear
-- ❌ module_security.py — falta crear
+- ✅ module_security.py
 - ❌ module_admin.py — falta crear

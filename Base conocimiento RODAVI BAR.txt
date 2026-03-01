@@ -1,0 +1,160 @@
+﻿El nombre del negocio es RODAVI BAR
+El negocio es un emprendimiento nuevo que se quiere impulsar diferenciándolo con el buen
+sabor de los productos y tecnología informática en atención al cliente.
+Actualmente tiene ventas mensuales brutas de $240, se quiere que las ventas se disparen
+especialmente las que son para llevar y a domicilio en un tiempo estimado de 6 meses.
+Solo trabajan la esposa y el dueño, si hace falta en el futuro tendrían que contratar personal considerando el sueldo básico en Ecuador y los beneficios de ley.
+
+
+El usuario cliente envía un mensaje de texto o voz al número Telegram del bar.
+El bot tiene que guardar el número y nombre del cliente, y responder con un saludo cordial
+jovial juvenil con el nombre del cliente.
+El bot atiende al cliente con IA generativa mediante conversación normal como si fuera un mesero profesional, resuelve todas las inquietudes respecto a los productos. Pregunta al cliente si desea ver el menú de productos, si dice sí, entonces le envía por mensaje el menú con imágenes, precios y descripción, si ya es cliente frecuente le puede hacer sugerencias según
+sus preferencias o los más populares, productos nuevos, promociones o sugerencias de combinaciones, el cliente puede escoger uno o varios productos y hacer su pedido con mensaje de texto o voz.
+El bot le pide confirmación enviándole en mensaje de texto: cantidad, detalle, valor total por producto, valor total del pedido y tiempo estimado de despacho, pregunta si es correcto o si desea hacer algún cambio o agregar algo más y continúa atendiendo hasta que confirme.
+Después de recibir el pedido el bot pregunta amablemente si quiere que se le despache a
+domicilio, para llevar o, en el mismo bar, dependiendo de esto le informa al cliente la forma de pago:
+Si es para domicilio o para llevar, el pago es solo por transferencia bancaria. El cliente siempre tiene que enviar el comprobante de pago para verificar que está correcto el pago.
+Si es para servirse en el mismo bar el pago puede ser al contado, por transferencia o
+por pago “De Una!” (del Banco Pichincha), el cliente tiene que enviar el comprobante de pago.
+En el pago al contado el bot le pide amablemente al cliente que pague al administrador del negocio. 
+El bot envía un mensaje al administrador del negocio con el número de la orden y el valor del pedido.pidiéndole que confirme que ha recibido el pago, presionando un boton “Confirmado”.
+En el pago “De Una!” o por transferencia el bot recibe el comprobante de pago y lo envía al administrador del negocio para que verifique con el banco y confirme que el valor del pedido está cancelado presionando un boton “Confirmado”.
+Después de 5 minutos de que el cliente haya confirmado el pedido y no haya enviado el comprobante de transferencia, el bot debe insistir cada 3 minutos pidiendo amablemente que le envíe el comprobante de transferencia. Si después de 3 intentos no recibe el comprobante de transferencia el bot le informa amablemente al cliente que su pedido está pendiente y no seguir insistiendo. Si hay un error en el pago el administrador presiona el boton “Error en el pago” el bot informa al cliente para que corrija.
+
+
+Solo si está verificado que el pago es correcto el bot pide los datos para el delivery. La primera vez que el cliente pide a domicilio o a un domicilio diferente debe enviar en el chat de Telegram su nombre, datos para facturación, su dirección física con alguna referencia y la ubicación de Telegram para enviarle su pedido. 
+Luego el bot selecciona un delivery que esté disponible y le envía los datos del pedido a entregar. El delivery tiene que responder el mensaje presionando un boton “Acepto” la entrega y qué precio que va a cobrar.
+El bot envía la Orden de Despacho (OD) con los datos del pedido y el número de orden al Telegram de un empleado de despacho que esté con menos órdenes pendientes de procesar en ese momento para que la procese y despache.
+El bot debe insistirle al empleado de despacho cada 5 minutos con un mensaje diciendo que
+está esperando la confirmación de despacho con el número de la orden que está en espera.
+Cuando la orden está lista el despachador informa al bot para que éste informe al cliente que se acerque a la barra a retirar su pedido si se va a servir en el bar o lo va a llevar. 
+Si es a domicilio el bot envía al cliente en mensaje de texto que su orden está lista con el número de orden, detalles de la orden y los datos del delivery (tipo de vehículo, placa, nombre de la persona, número de Telegram) y el valor del delivery a pagar cuando reciba el pedido, tiene que ser al contado o por transferencia bancaria, para que esté pendiente de la llegada de su pedido.
+
+
+En todos los casos el cliente debe confirmar que recibió conforme su pedido, evaluar al delivery, al empleado que lo atendió (si es en el bar) y al producto, de acuerdo a los kpi de eficiencia y productividad con preguntas cerradas concretas, también puede hacer reseñas y/o sugerencias.
+El bot debe guardar toda la información que el cliente genera para sugerir productos en cada nuevo pedido.
+El bot debe analizar las evaluaciones y sugerencias por semana y por mes e informar con recomendaciones para mejorar el bot y el servicio, al administrador del negocio en archivo con fecha.
+En cualquier momento o por periodos El bot entregará informes ejecutivos con dashboard en archivo con fecha, sólo al usuario administrador del negocio mediante mensajes en el chat de Telegram de: costo de producción, ventas por producto, ventas en el bar, ventas para
+llevar, ventas a domicilio, ventas por empleado y otros informes importantes para la gestión del negocio, y los kpi importantes en función de eficiencia y productividad.
+El bot a través del chata de Telegram tiene que permitir el ingreso de datos, actualización y eliminación  de los siguientes usuarios:
+Clientes del bar sin permisos de administrador, solo hacen compras.
+Delivery sin permisos de administrador, solo hacen entregas.
+Administrador técnico que tenga permisos para administrar el bot (El sistema).
+Administrador del negocio con permiso para gestionar: horarios, productos(precios, caracteristicas) usuarios. Todo a través del chat de Telegram.
+Empleado que procesa, atiende al cliente y despacha productos, no tiene permiso de
+administrador.
+Todos los usuarios interactúan con el bot sólo en el chat de su Telegram personal.
+El bot no puede borrar nada, y debe quedar grabado todas las conversaciones de todos los usuarios para auditoría. El bot no puede dar consejos ni órdenes de ningún tipo a los clientes del bar, sólo lo que respecta a su función de atención al cliente, y sugerir los productos del bar de acuerdo a las preferencias del usuario cliente.
+El bot si puede dar consejos técnicos únicamente a los usuarios administradores de acuerdo al rol que desempeña y los informes enviados.
+El bot puede hacer recomendaciones de mejoras de acuerdo a las nuevas tendencias
+tecnológicas, pero no puede hacer mejoras sin autorización del administrador técnico.
+Solo el administrador del negocio puede gestionar usuarios empleados, horarios, productos, por mensaje de texto eliminar, actualizar o ingresar nuevos usuarios.
+El bot debe tener todas las seguridades necesarias recomendadas por los expertos para que no se salga de control.
+En cualquier momento el bot puede transferir el control al administrador del negocio si el cliente lo pide, diciéndole que el administrador del local se comunicará inmediatamente con él por Telegram. Luego envía un mensaje al administrador del negocio con los datos del cliente y un resumen del tema pidiendo que lo llame con urgencia.
+
+
+Menú completo:
+
+
+MICHELADAS
+
+
+MICHELADAS CLÁSICAS:
+• Tradicional (cerveza + mango + grosella + ciruela + maracuyá) - $3.00
+• Tradicional Grande (cerveza + mango + grosella + ciruela + maracuyá) - $4.50
+
+
+MICHELADAS ESPECIALES ($3.50 c/u):
+• Rusa (cerveza + mango + grosella + ciruela + naranja + vodka)
+• Glacial (cerveza + mango + grosella + ciruela + naranja + menta)
+• Luna Azul (cerveza + mango + grosella + ciruela + maracuyá + curaçao azul)
+• Luna Morada (cerveza + mango + grosella + ciruela + maracuyá + uva + tequila)
+
+
+MICHELADA SIN ALCOHOL:
+• Michelada Sin Alcohol - $2.50
+
+
+❄️ BEBIDAS FRÍAS
+
+
+GRANIZADOS NATURALES:
+• Pequeño (10 oz) - $1.50
+• Mediano (12 oz) - $2.00
+• Grande (14 oz) - $2.50
+*Sabores: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate,
+Tamarindo*
+
+
+JUGOS NATURALES (14 oz) - $1.25 c/u
+*Sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana*
+
+
+BATIDOS CON LECHE (14 oz) - $1.50
+*Sabores: Fresa, Mango, Piña, Mora, Guanábana, Mamey, Aguacate, Oreo*
+
+
+BATIDOS CON YOGURT (14 oz) - $1.50
+*Sabores: Fresa, Mango, Piña, Mora, Guanábana, Mamey, Aguacate, Oreo*
+
+
+☕ BEBIDAS CALIENTES ($0.75 c/u):
+• Café • Chocolate • Té
+
+
+️ COMIDAS
+
+
+EMPANADAS:
+• Hawaiana - $1.00
+• Pollo - $1.00
+• Carne - $1.00
+• Queso - $0.75
+
+
+TOSTADAS:
+• Jamón - $0.75
+• Queso - $0.75
+• Mixta - $1.25
+
+
+Tiempos de preparación:
+El tiempo de preparación en promedio aproximado de un granizado es de 3 minutos.
+El tiempo de preparación en promedio aproximado de un jugo natural es de 3 minutos.
+El tiempo de preparación en promedio aproximado de un batido con leche es de 3 minutos.
+El tiempo de preparación en promedio aproximado de un batido con yogurt es de 3 minutos.
+El tiempo de preparación en promedio aproximado de la primera michelada de un pedido es de
+4 minutos, las siguientes son de 3 minutos.
+El tiempo de preparación en promedio aproximado de la primera taza de bebida caliente de un
+pedido es de 4 minutos, las siguientes son de 3 minutos.
+El tiempo de preparación en promedio aproximado de la primera empanada de un pedido es de
+5 minutos, las siguientes son de 2 minutos.
+El tiempo de preparación en promedio aproximado de la primera tostada de un pedido es de 5
+minutos, las siguientes son de 3 minutos.
+Los procesos de preparación de Michelada, granizados, bebidas calientes, empanadas,
+tostadas es en paralelo, se debe considerar esto para el cálculo del tiempo total del pedido.
+
+
+Información para transferencia bancaria:
+Solo aceptamos transferencias de: Produbanco, Banco Guayaquil y Banco Pichincha.
+
+
+Datos para cobrar pedidos (transferencias o De una!):
+Banco Pichincha
+Cuenta ahorro: 2209790808
+Francia Ávila
+Solo si el cliente dice que va a transferir del Banco Guayaquil o Produbanco enviarle la cédula de identidad: 0906462627
+
+
+INFORMACIÓN DEL LOCAL
+
+
+📍 UBICACIÓN:
+Hotel RODAVI - Calle Federico Páez S/No y 24 de mayo, Tosagua, Manabí
+
+
+⏰ HORARIOS:
+• Lunes a Jueves: 14:00 H - 22:00 H
+• Viernes, Sábado y Feriados: 14:00 H - 24:00 H
+• Domingos: 14:00 H - 22:00 H
