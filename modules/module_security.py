@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import (DB_PATH, ROL_CLIENTE, ROL_DELIVERY, ROL_EMPLEADO,
-                    ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO)
+                    ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO, ADMIN_CHAT_ID)
 
 # ─────────────────────────────────────────────
 # CONFIGURACIÓN DE SEGURIDAD
@@ -101,28 +101,45 @@ def require_delivery(telegram_id: str) -> bool:
 def puede_confirmar_pago(telegram_id: str) -> bool:
     """
     Solo admin_negocio y admin_tecnico pueden presionar 'Confirmado' en pagos.
-    Se usa en handle_botones de main_bot.py.
+
+    ── CORRECCIÓN ──────────────────────────────────────────────────────────
+    Antes: solo verificaba el rol en la BD.
+    Problema: el admin también usa el bot como cliente y puede estar registrado
+    con ROL_CLIENTE en la tabla usuarios, causando "acceso denegado" al
+    intentar confirmar pagos desde su chat de Telegram.
+    Solución: si el telegram_id coincide con ADMIN_CHAT_ID, se autoriza
+    directamente (igual que lo hace module_admin.py con _es_admin()).
+    ────────────────────────────────────────────────────────────────────────
     """
-    resultado = check_rol(str(telegram_id), ROLES_CONFIRMAR_PAGO)
-    if resultado:
-        log_accion(telegram_id, "intento_confirmar_pago", {"autorizado": True})
-    else:
-        log_accion(telegram_id, "intento_confirmar_pago",
-                   {"autorizado": False, "rol": get_rol(str(telegram_id))})
+    tid = str(telegram_id)
+    # ADMIN_CHAT_ID siempre tiene permiso, independientemente del rol en BD
+    if tid == str(ADMIN_CHAT_ID):
+        log_accion(tid, "intento_confirmar_pago",
+                   {"autorizado": True, "via": "admin_chat_id"})
+        return True
+    resultado = check_rol(tid, ROLES_CONFIRMAR_PAGO)
+    log_accion(tid, "intento_confirmar_pago",
+               {"autorizado": resultado, "rol": get_rol(tid)})
     return resultado
 
 
 def puede_despachar(telegram_id: str) -> bool:
     """
     Empleado, admin_negocio y admin_tecnico pueden marcar 'Pedido despachado'.
-    Se usa en handle_botones de main_bot.py.
+
+    ── CORRECCIÓN ──────────────────────────────────────────────────────────
+    Misma lógica que puede_confirmar_pago: ADMIN_CHAT_ID siempre puede
+    despachar, evitando el problema del rol en BD.
+    ────────────────────────────────────────────────────────────────────────
     """
-    resultado = check_rol(str(telegram_id), ROLES_DESPACHAR)
-    if resultado:
-        log_accion(telegram_id, "intento_despachar", {"autorizado": True})
-    else:
-        log_accion(telegram_id, "intento_despachar",
-                   {"autorizado": False, "rol": get_rol(str(telegram_id))})
+    tid = str(telegram_id)
+    if tid == str(ADMIN_CHAT_ID):
+        log_accion(tid, "intento_despachar",
+                   {"autorizado": True, "via": "admin_chat_id"})
+        return True
+    resultado = check_rol(tid, ROLES_DESPACHAR)
+    log_accion(tid, "intento_despachar",
+               {"autorizado": resultado, "rol": get_rol(tid)})
     return resultado
 
 
