@@ -262,6 +262,27 @@ def agregar_resena(numero_orden: str, resena: str):
     print(f"[EVAL] Resena guardada orden {numero_orden}")
 
 
+def get_evaluacion(numero_orden: str) -> dict | None:
+    """
+    Devuelve la evaluación completa de una orden como diccionario.
+    Retorna None si no existe.
+
+    Usado por main_bot.py para enviar al admin el resumen de evaluación
+    después de que el cliente termine (especialmente en casos de inconforme).
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute(
+        "SELECT * FROM evaluaciones WHERE numero_orden = ?",
+        (numero_orden,)
+    )
+    row = c.fetchone()
+    conn.close()
+    if row:
+        return dict(row)
+    return None
+
+
 # ─────────────────────────────────────────────
 # FUNCIONES NUEVAS — horarios
 # ─────────────────────────────────────────────

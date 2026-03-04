@@ -196,6 +196,41 @@ def _cambiar_carga_delivery(telegram_id: str, delta: int) -> None:
     conn.close()
 
 
+
+def _pre_guardar_ubicacion_entrega(numero_orden: str, direccion: str,
+                                    lat: float, lon: float) -> None:
+    """
+    Guarda dirección y coordenadas en la tabla entregas en el momento de
+    asignar el delivery — ANTES de que el repartidor acepte y dé su precio.
+    Así están disponibles cuando handle_precio_delivery() llame a _get_entrega().
+    Si el registro ya existe (reasignación), solo actualiza ubicación.
+    """
+    conn = _get_connection()
+    try:
+        c = conn.cursor()
+        c.execute("SELECT id FROM entregas WHERE numero_orden = ?", (numero_orden,))
+        existe = c.fetchone()
+        if existe:
+            conn.execute(
+                "UPDATE entregas SET direccion_cliente = ?, "
+                "ubicacion_lat = ?, ubicacion_lon = ? WHERE numero_orden = ?",
+                (direccion, lat, lon, numero_orden)
+            )
+        else:
+            conn.execute(
+                "INSERT INTO entregas (numero_orden, direccion_cliente, "
+                "ubicacion_lat, ubicacion_lon, estado) VALUES (?, ?, ?, ?, 'pendiente')",
+                (numero_orden, direccion, lat, lon)
+            )
+        conn.commit()
+        print(f"[DELIVERY] Ubicación pre-guardada para orden {numero_orden}: "
+              f"lat={lat:.6f}, lon={lon:.6f}")
+    except Exception as e:
+        print(f"[DELIVERY] Error pre-guardando ubicación: {e}")
+    finally:
+        conn.close()
+
+
 # ─────────────────────────────────────────────
 # 1. ASIGNAR DELIVERY — punto de entrada principal
 # ─────────────────────────────────────────────
@@ -216,8 +251,12 @@ async def asignar_delivery(context,
     Llamado desde handle_ubicacion() en main_bot.py después de recibir
     la ubicación del cliente (el pago ya fue confirmado antes).
     """
-    maps_link = (f"https://maps.google.com/?q={lat},{lon}"
+    maps_link = (f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}"
                  if lat and lon else "Ubicación no disponible")
+
+    # Guardar ubicación en DB ANTES de que el delivery acepte
+    # → así handle_precio_delivery puede leerla con _get_entrega()
+    _pre_guardar_ubicacion_entrega(numero_orden, direccion, lat, lon)
 
     repartidores = _get_repartidores_disponibles()
 
@@ -316,7 +355,7 @@ async def recordatorio_aceptacion_delivery(context: ContextTypes.DEFAULT_TYPE) -
     lat              = data["lat"]
     lon              = data["lon"]
     resumen          = data["resumen"]
-    maps_link        = (f"https://maps.google.com/?q={lat},{lon}"
+    maps_link        = (f"https://www.google.com/maps?q={lat:.6f},{lon:.6f}"
                         if lat and lon else "No disponible")
 
     # Si ya fue registrada en DB → delivery aceptó, no hacer nada
@@ -578,13 +617,24 @@ async def notificar_delivery_pedido_listo(context,
 
     _actualizar_estado_entrega(numero_orden, "en_camino")
 
+    # Construir link de Maps con la ubicación guardada del cliente
+    lat_e  = entrega.get("ubicacion_lat")
+    lon_e  = entrega.get("ubicacion_lon")
+    dir_e  = entrega.get("direccion_cliente", "No especificada")
+    if lat_e and lon_e:
+        maps_listo = f"https://www.google.com/maps?q={float(lat_e):.6f},{float(lon_e):.6f}"
+        ubicacion_txt = f"📍 Dirección: {dir_e}\n🗺️ Maps: {maps_listo}"
+    else:
+        ubicacion_txt = f"📍 Dirección: {dir_e}"
+
     await context.bot.send_message(
         chat_id=int(delivery_id),
         text=(
             f"🟢 PEDIDO LISTO PARA RECOGER!\n"
             f"━━━━━━━━━━━━━━━━━━━━━\n"
             f"🔖 Orden: {numero_orden}\n\n"
-            f"Ve al bar a recoger el pedido ahora. "
+            f"{ubicacion_txt}\n\n"
+            f"Ve al bar a recoger el pedido y llévalo a esta dirección. "
             f"Cuando lo hayas entregado al cliente presiona el botón de abajo."
         ),
         reply_markup=teclado_delivery_entregado(numero_orden, telegram_cliente)

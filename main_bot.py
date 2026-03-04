@@ -24,7 +24,8 @@ from config import (TELEGRAM_TOKEN, ADMIN_CHAT_ID, PAGO_ESPERA_INICIAL,
                     PAGO_RECORDATORIO, PAGO_MAX_INTENTOS, DESPACHO_RECORDATORIO,
                     MEDIA_PATH)
 from modules.module_database import (init_database, guardar_evaluacion,
-                                      guardar_puntuacion_parcial, agregar_resena)
+                                      guardar_puntuacion_parcial, agregar_resena,
+                                      get_evaluacion)
 from modules.module_users import get_or_create_user, log_mensaje, update_user_field
 from modules.module_ai_waiter import chat_with_ai
 from modules.module_payments import registrar_pago, confirmar_pago, rechazar_pago
@@ -83,11 +84,22 @@ FRASES_CONFIRMACION = [
 
 # Frases que indican que el cliente terminó de pedir → Python toma control
 FRASES_CIERRE_PEDIDO = [
+    # Frases directas
     "nada mas", "nada más", "con eso esta", "con eso está", "eso es todo",
     "solo eso", "eso nomas", "eso nomás", "ya es todo", "es todo",
     "ya no quiero nada", "eso seria todo", "eso sería todo",
     "no quiero nada mas", "no quiero nada más", "eso es lo que quiero",
-    "con eso me alcanza", "nada más gracias", "nada mas gracias"
+    "con eso me alcanza", "nada más gracias", "nada mas gracias",
+    # Frases adicionales comunes
+    "ya es todo gracias", "ya es todo, gracias", "con eso está bien",
+    "eso nomás gracias", "con eso nomás", "con eso nomás gracias",
+    "hasta ahí", "hasta ahi", "no más", "no mas", "suficiente",
+    "ya no quiero mas", "ya no quiero más", "con eso ya",
+    "eso sería", "eso seria", "ya terminé", "ya termine",
+    "listo gracias", "listo, gracias", "eso es todo gracias",
+    "no quiero mas nada", "no quiero más nada",
+    # Confirmaciones cortas cuando el carrito no está vacío
+    "listo", "ok listo", "ya listo",
 ]
 
 DATOS_BANCO = (
@@ -340,14 +352,27 @@ async def solicitar_datos_domicilio(context, telegram_id: str):
     direccion_guardada = cliente.get("direccion", "")
 
     if direccion_guardada:
-        msg = (
-            f"Tu ultima direccion de entrega fue:\n\n"
-            f"📍 {direccion_guardada}\n\n"
-            f"Es la misma direccion? Responde SI o enviame los nuevos datos:\n"
-            f"- Nombre completo\n"
-            f"- Cedula (para facturacion)\n"
-            f"- Direccion exacta con referencia"
-        )
+        tiene_ubicacion = bool(cliente.get("ubicacion_lat"))
+        if tiene_ubicacion:
+            msg = (
+                f"Tu ultima direccion de entrega fue:\n\n"
+                f"📍 {direccion_guardada}\n\n"
+                f"Es la misma direccion? Si dices SI, usaremos tambien tu "
+                f"ubicacion guardada y no tendras que compartirla de nuevo.\n\n"
+                f"O enviame los nuevos datos:\n"
+                f"- Nombre completo\n"
+                f"- Cedula (para facturacion)\n"
+                f"- Direccion exacta con referencia"
+            )
+        else:
+            msg = (
+                f"Tu ultima direccion de entrega fue:\n\n"
+                f"📍 {direccion_guardada}\n\n"
+                f"Es la misma direccion? Responde SI o enviame los nuevos datos:\n"
+                f"- Nombre completo\n"
+                f"- Cedula (para facturacion)\n"
+                f"- Direccion exacta con referencia"
+            )
     else:
         msg = MSG_PEDIR_DATOS_DOMICILIO
 
@@ -477,20 +502,53 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if estado_actual == "evaluando":
         resena       = texto if not any(f in texto_norm for f in FRASES_DESPEDIDA) else ""
         numero_orden = pedidos_tmp.get(telegram_id, {}).get("numero", "")
-        # ── CORRECCIÓN: agregar_resena acepta 2 args (numero_orden, resena)
-        # antes se llamaba con 3 args: agregar_resena(numero_orden, telegram_id, resena)
+        # agregar_resena acepta 2 args (numero_orden, resena)
         if resena and numero_orden:
             agregar_resena(numero_orden, resena)
         cliente = get_or_create_user(telegram_id)
         nombre  = cliente.get("nombre", "")
-        # ── MEJORA: despedida con nombre del cliente
+        # Despedida con nombre
         if resena:
-            msg = f"Gracias por tu comentario, {nombre}! Nos ayuda mucho a mejorar. " if nombre else "Gracias por tu comentario! Nos ayuda mucho a mejorar. "
+            msg = (f"Gracias por tu comentario, {nombre}! Nos ayuda mucho a mejorar. "
+                   if nombre else "Gracias por tu comentario! Nos ayuda mucho a mejorar. ")
         else:
             msg = f"Fue un placer atenderte{', ' + nombre if nombre else ''}! "
         msg += "Cuando quieras hacer otro pedido escribe /start. Hasta pronto! 🍺"
-        estados[telegram_id] = "conversando"
+        # ── CORRECCIÓN: estado 'despedida' para que 'Gracias' post-despedida no active IA
+        estados[telegram_id] = "despedida"
         await update.message.reply_text(msg)
+
+        # ── NUEVO: notificar al admin con evaluación completa si el cliente fue inconforme
+        # La notificación va AQUÍ (después de reseña) y no al presionar el botón inconforme.
+        if pedidos_tmp.get(telegram_id, {}).get("inconforme") and numero_orden:
+            eval_data = get_evaluacion(numero_orden)
+            if eval_data:
+                estrellas = lambda n: ("⭐" * n) if n else "Sin calificar"
+                resena_txt = eval_data.get("resena") or "Sin comentario"
+                texto_eval = (
+                    f"⚠️ EVALUACIÓN — CLIENTE INCONFORME\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔖 Orden: {numero_orden}\n"
+                    f"👤 Cliente: {nombre or telegram_id}\n\n"
+                    f"⭐ Producto:  {estrellas(eval_data.get('puntuacion_producto'))}\n"
+                    f"⭐ Atención:  {estrellas(eval_data.get('puntuacion_servicio'))}\n"
+                    f"⭐ Delivery:  {estrellas(eval_data.get('puntuacion_delivery'))}\n\n"
+                    f"💬 Comentario: {resena_txt}"
+                )
+                await context.bot.send_message(
+                    chat_id=ADMIN_CHAT_ID, text=texto_eval)
+            pedidos_tmp[telegram_id].pop("inconforme", None)
+        return
+
+    # ── Estado: despedida — conversación terminada, no responder más ──────
+    # El cliente puede seguir escribiendo "gracias", "ok", etc. después
+    # de la despedida final. En ese caso el bot simplemente no responde
+    # para no alargar la conversación innecesariamente.
+    # Si escribe algo sustancial (/start lo reinicia correctamente).
+    if estado_actual == "despedida":
+        # Si escribe /start (comandos) el CommandHandler lo maneja aparte.
+        # Aquí solo silenciamos mensajes de texto post-despedida.
+        print(f"[FLUJO] Mensaje ignorado en estado despedida: '{texto[:30]}'")
         return
 
     # ── Estado: esperando_comprobante ──────────────────────────────────────
@@ -507,17 +565,51 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     # ── Estado: esperando_datos_domicilio ──────────────────────────────────
     if estado_actual == "esperando_datos_domicilio":
-        cliente_actual    = get_or_create_user(telegram_id)
+        cliente_actual     = get_or_create_user(telegram_id)
         direccion_guardada = cliente_actual.get("direccion", "")
-        if direccion_guardada and any(texto_norm == f or texto_norm.startswith(f)
-                                      for f in FRASES_CONFIRMACION):
-            print(f"[DOMICILIO] Usando direccion guardada para {telegram_id}: {direccion_guardada}")
-            await update.message.reply_text(MSG_PEDIR_UBICACION)
-            estados[telegram_id] = "esperando_ubicacion"
+        confirma_misma     = direccion_guardada and any(
+            texto_norm == f or texto_norm.startswith(f) for f in FRASES_CONFIRMACION
+        )
+
+        if confirma_misma:
+            lat_guardada = cliente_actual.get("ubicacion_lat")
+            lon_guardada = cliente_actual.get("ubicacion_lon")
+
+            if lat_guardada and lon_guardada:
+                # Ya tiene dirección Y coordenadas → saltar la ubicación
+                print(f"[DOMICILIO] Usando direccion+ubicacion guardada para {telegram_id}")
+                pedido       = pedidos_tmp.get(telegram_id, {})
+                numero_orden = pedido.get("numero", "S/N")
+                resumen      = get_resumen_carrito(telegram_id, numero_orden)
+                estados[telegram_id] = "pedido_completo"
+                await update.message.reply_text(
+                    "Perfecto! Coordinando tu delivery con la ubicacion guardada. "
+                    "En breve te informamos."
+                )
+                await asignar_delivery(
+                    context          = context,
+                    telegram_cliente = telegram_id,
+                    numero_orden     = numero_orden,
+                    direccion        = direccion_guardada,
+                    lat              = float(lat_guardada),
+                    lon              = float(lon_guardada),
+                    resumen_pedido   = resumen,
+                    estados          = estados,
+                    pedidos_tmp      = pedidos_tmp
+                )
+            else:
+                # Confirmó misma dirección pero no tiene coordenadas → pedir ubicación
+                print(f"[DOMICILIO] Direccion OK pero sin coords, pidiendo ubicacion: {telegram_id}")
+                await update.message.reply_text(MSG_PEDIR_UBICACION)
+                estados[telegram_id] = "esperando_ubicacion"
         else:
+            # Cliente envió nuevos datos
             update_user_field(telegram_id, "direccion", texto.strip())
             update_user_field(telegram_id, "datos_facturacion", texto.strip())
-            print(f"[DOMICILIO] Datos guardados para {telegram_id}: {texto[:60]}...")
+            # Borrar coordenadas viejas para que las actualice con la nueva ubicación
+            update_user_field(telegram_id, "ubicacion_lat", None)
+            update_user_field(telegram_id, "ubicacion_lon", None)
+            print(f"[DOMICILIO] Datos nuevos guardados para {telegram_id}: {texto[:60]}...")
             await update.message.reply_text("Datos guardados! " + MSG_PEDIR_UBICACION)
             estados[telegram_id] = "esperando_ubicacion"
         return
@@ -668,40 +760,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "llevar"
     elif any(p in texto_lower for p in ["en el bar", "aqui en el bar"]):
         pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "bar"
-
-    tipo_actual     = pedidos_tmp.get(telegram_id, {}).get("tipo", "")
-    respuesta_lower = respuesta.lower()
-
-    if (estado_actual == "conversando"
-            and not carrito_vacio(telegram_id)
-            and "disfrutar" in respuesta_lower
-            and "pedido" in respuesta_lower):
-        estados[telegram_id] = "esperando_tipo_servicio"
-        print("[FLUJO] IA preguntó tipo de servicio → estado cambiado")
-        # ── CORRECCIÓN: enviar teclado inline después de la respuesta de la IA ──
-        await update.message.reply_text(respuesta)
-        await update.message.reply_text(
-            "¿Cómo vas a disfrutar tu pedido?",
-            reply_markup=teclado_tipo_servicio()
-        )
-        return
-
-    elif tipo_actual in ["llevar", "domicilio"]:
-        if "comprobante" in respuesta_lower and ("envia" in respuesta_lower or "foto" in respuesta_lower):
-            await update.message.reply_text(respuesta)
-            pedidos_tmp.setdefault(telegram_id, {})
-            if not pedidos_tmp[telegram_id].get("numero"):
-                pedidos_tmp[telegram_id]["numero"] = generar_numero_orden()
-            pedidos_tmp[telegram_id]["total"] = get_total(telegram_id)
-            estados[telegram_id] = "esperando_comprobante"
-            context.job_queue.run_once(
-                recordatorio_comprobante,
-                when=PAGO_ESPERA_INICIAL,
-                data={"telegram_id": telegram_id,
-                      "numero_orden": pedidos_tmp[telegram_id]["numero"], "intento": 1},
-                name=f"recordatorio_{telegram_id}"
-            )
-            return
 
     await update.message.reply_text(respuesta)
 

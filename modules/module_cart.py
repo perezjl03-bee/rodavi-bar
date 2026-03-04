@@ -390,55 +390,117 @@ def agregar_desde_mensaje_con_contexto(telegram_id: str,
     categoria_ctx = None
     producto_ctx  = None
 
-    CONTEXTOS = [
+    # ── CONTEXTOS CON SABOR (jugo, granizado, batido) ────────────────────────
+    CONTEXTOS_SABOR = [
         # (palabras_clave_en_bot, categoria, producto_display, precio)
-        (["jugo"],                "jugo",     "Jugo Natural",          1.25),
-        (["granizado grande"],    "granizado", "Granizado Grande",      2.50),
-        (["granizado mediano"],   "granizado", "Granizado Mediano",     2.00),
-        (["granizado"],           "granizado", "Granizado Pequeno Chico", 1.50),
-        (["batido con yogurt", "batido yogurt"], "batido", "Batido Con Yogurt", 1.50),
-        (["batido con leche", "batido"],         "batido", "Batido Con Leche",  1.50),
+        (["jugo"],                           "jugo",     "Jugo Natural",      1.25),
+        (["granizado grande"],                "granizado", "Granizado Grande",  2.50),
+        (["granizado mediano"],               "granizado", "Granizado Mediano", 2.00),
+        (["granizado"],                       "granizado", "Granizado Pequeno", 1.50),
+        (["batido con yogurt", "yogurt"],   "batido",   "Batido Con Yogurt", 1.50),
+        (["batido con leche", "batido"],    "batido",   "Batido Con Leche",  1.50),
     ]
 
-    for palabras_clave, cat, prod, precio in CONTEXTOS:
+    for palabras_clave, cat, prod, precio in CONTEXTOS_SABOR:
         if any(pk in bot_norm for pk in palabras_clave):
             categoria_ctx = cat
             producto_ctx  = (prod, precio)
             break
 
-    if not categoria_ctx:
-        # Sin contexto suficiente, no hay nada que agregar
-        print(f"[CARRITO] Sin contexto para shorthand: '{texto_usuario[:50]}'")
+    if categoria_ctx:
+        # Extraer pares "N de [sabor]" del mensaje del cliente
+        patron_sabor = (
+            r"(\d+|un|una|dos|tres|cuatro|cinco)\s+(?:de\s+)?"
+            r"(" + "|".join(re.escape(s) for s in SABORES) + r")"
+        )
+        matches = re.findall(patron_sabor, texto_norm)
+        if not matches:
+            print(f"[CARRITO] Shorthand sin matches de sabor: '{texto_usuario[:50]}'")
+            return []
+        nombre_prod, precio_prod = producto_ctx
+        agregados = []
+        for cant_txt, sabor_norm in matches:
+            try:
+                cantidad = int(cant_txt)
+            except ValueError:
+                cantidad = NUMEROS.get(cant_txt, 1)
+            sabor = sabor_norm.capitalize()
+            agregar_item(telegram_id, nombre_prod, precio_prod, cantidad, categoria_ctx, sabor)
+            agregados.append({"nombre": nombre_prod, "precio": precio_prod,
+                              "cantidad": cantidad, "categoria": categoria_ctx, "sabor": sabor})
+            print(f"[CARRITO+ ctx] {cantidad}x {nombre_prod} ({sabor}) — ctx: {categoria_ctx}")
+        return agregados
+
+    # ── CONTEXTOS CON VARIANTE (empanadas, tostadas, micheladas) ─────────────
+    # Cuando el bot mencionó una categoría y el cliente dice "dos de carne",
+    # "una rusa", "dos mixtas", etc. sin repetir el nombre del producto.
+    CONTEXTOS_VARIANTE = [
+        # (palabras_clave_bot, categoria, [(palabras_cliente, nombre_producto, precio)])
+        (["empanada"], "empanada", [
+            (["carne"],                      "Empanada de Carne",   1.00),
+            (["pollo"],                      "Empanada de Pollo",   1.00),
+            (["hawaiana"],                   "Empanada Hawaiana",   1.00),
+            (["queso"],                      "Empanada de Queso",   0.75),
+        ]),
+        (["tostada"], "tostada", [
+            (["mixta"],                      "Tostada Mixta",       1.25),
+            (["jamon"],                      "Tostada de Jamon",    0.75),
+            (["queso"],                      "Tostada de Queso",    0.75),
+        ]),
+        (["michelada"], "michelada", [
+            (["rusa"],                       "Michelada Rusa",               3.50),
+            (["glacial"],                    "Michelada Glacial",             3.50),
+            (["luna azul", "azul"],        "Michelada Luna Azul",           3.50),
+            (["luna morada", "morada"],    "Michelada Luna Morada",         3.50),
+            (["sin alcohol"],                "Michelada Sin Alcohol",         2.50),
+            (["tradicional grande", "grande"], "Michelada Tradicional Grande", 4.50),
+            (["tradicional"],                "Michelada Tradicional",         3.00),
+        ]),
+    ]
+
+    for palabras_bot, cat, variantes in CONTEXTOS_VARIANTE:
+        if not any(pk in bot_norm for pk in palabras_bot):
+            continue
+        # Contexto de categoría detectado — buscar variante en el texto del cliente
+        # Patrón de cantidad: "dos", "2", "un", "una", etc.
+        patron_cant = (
+            r"(\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)"
+            r"(?:\s+de)?\s+"
+        )
+        agregados = []
+        for palabras_cli, nombre_prod, precio_prod in variantes:
+            for pc in palabras_cli:
+                if pc in texto_norm:
+                    # Extraer cantidad antes de la palabra clave
+                    idx = texto_norm.find(pc)
+                    fragmento = texto_norm[:idx].strip()
+                    m = re.search(r"(\d+|un|una|dos|tres|cuatro|cinco)\s*(?:de)?\s*$",
+                                  fragmento)
+                    if m:
+                        cant_txt = m.group(1)
+                        try:
+                            cantidad = int(cant_txt)
+                        except ValueError:
+                            cantidad = NUMEROS.get(cant_txt, 1)
+                    else:
+                        # Si no hay número antes, buscar en todo el texto
+                        m2 = re.search(r"(\d+|dos|tres|cuatro|cinco)\s+(?:de\s+)?" +
+                                       re.escape(pc), texto_norm)
+                        cantidad = int(m2.group(1)) if m2 and m2.group(1).isdigit() \
+                                   else NUMEROS.get(m2.group(1), 1) if m2 else 1
+                    agregar_item(telegram_id, nombre_prod, precio_prod, cantidad, cat, None)
+                    agregados.append({"nombre": nombre_prod, "precio": precio_prod,
+                                      "cantidad": cantidad, "categoria": cat, "sabor": None})
+                    print(f"[CARRITO+ var] {cantidad}x {nombre_prod} — ctx: {cat}")
+                    break
+        if agregados:
+            return agregados
+        # Categoría detectada pero sin variante clara → avisar
+        print(f"[CARRITO] Ctx {cat} detectado pero sin variante en: '{texto_usuario[:50]}'")
         return []
 
-    # Extraer pares "N de [sabor]" del mensaje del cliente
-    # Patrón: "1 de mango", "dos de mora", "2 mora", "un fresa"
-    patron_sabor = (
-        r"(\d+|un|una|dos|tres|cuatro|cinco)\s+(?:de\s+)?"
-        r"(" + "|".join(re.escape(s) for s in SABORES) + r")"
-    )
-    matches = re.findall(patron_sabor, texto_norm)
-
-    if not matches:
-        print(f"[CARRITO] Shorthand sin matches de sabor: '{texto_usuario[:50]}'")
-        return []
-
-    nombre_prod, precio_prod = producto_ctx
-    agregados = []
-    for cant_txt, sabor_norm in matches:
-        try:
-            cantidad = int(cant_txt)
-        except ValueError:
-            cantidad = NUMEROS.get(cant_txt, 1)
-        sabor = sabor_norm.capitalize()
-        agregar_item(telegram_id, nombre_prod, precio_prod, cantidad, categoria_ctx, sabor)
-        agregados.append({
-            "nombre": nombre_prod, "precio": precio_prod,
-            "cantidad": cantidad, "categoria": categoria_ctx, "sabor": sabor
-        })
-        print(f"[CARRITO+ ctx] {cantidad}x {nombre_prod} ({sabor}) — contexto: {categoria_ctx}")
-
-    return agregados
+    print(f"[CARRITO] Sin contexto para shorthand: '{texto_usuario[:50]}'")
+    return []
 
 
 def actualizar_sabor(telegram_id: str, sabor: str) -> bool:
