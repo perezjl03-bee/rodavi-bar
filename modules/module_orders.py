@@ -50,26 +50,43 @@ def calcular_tiempo_estimado(items: list) -> int:
     # Procesos en paralelo: el tiempo total es el MÁXIMO
     return max(tiempos.values()) if tiempos else 10
 
-def crear_pedido(telegram_cliente: str, items: list, tipo: str) -> dict:
-    """Crea un nuevo pedido en la base de datos"""
-    numero = generar_numero_orden()
-    total = sum(i['precio'] * i['cantidad'] for i in items)
+def crear_pedido(telegram_cliente: str, items: list, tipo: str,
+                 numero_orden: str = None) -> dict:
+    """
+    Crea un nuevo pedido en la base de datos.
+
+    Parámetro numero_orden (opcional):
+        Si se pasa, usa ese número en lugar de generar uno nuevo.
+        Útil cuando el número ya fue generado en memoria (pedidos_tmp)
+        y necesitamos persistirlo en la BD sin cambiar la referencia.
+
+    Usa INSERT OR IGNORE para ser idempotente: si el pedido ya existe
+    (llamada duplicada por reintentos), no lanza error ni crea duplicados.
+    """
+    numero = numero_orden or generar_numero_orden()
+    total  = sum(i['precio'] * i['cantidad'] for i in items)
     tiempo = calcular_tiempo_estimado(items)
     conn = get_connection()
-    conn.execute(
-        '''INSERT INTO pedidos
-           (numero_orden, telegram_cliente, items, total, tipo, tiempo_estimado)
-           VALUES (?, ?, ?, ?, ?, ?)''',
-        (numero, telegram_cliente, json.dumps(items), total, tipo, tiempo)
-    )
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute(
+            '''INSERT OR IGNORE INTO pedidos
+               (numero_orden, telegram_cliente, items, total, tipo, tiempo_estimado)
+               VALUES (?, ?, ?, ?, ?, ?)''',
+            (numero, telegram_cliente, json.dumps(items), total, tipo, tiempo)
+        )
+        conn.commit()
+    except Exception as e:
+        print(f"[ORDERS] Error guardando pedido {numero}: {e}")
+    finally:
+        conn.close()
     return {
-        'numero': numero,
-        'total': total,
-        'tiempo': tiempo,
-        'items': items,
-        'tipo': tipo
+        'numero':          numero,
+        'numero_orden':    numero,   # alias para compatibilidad con get_pedido()
+        'total':           total,
+        'tiempo':          tiempo,
+        'tiempo_estimado': tiempo,   # alias
+        'items':           items,
+        'tipo':            tipo,
     }
 
 def actualizar_estado_pedido(numero_orden: str, nuevo_estado: str):
@@ -92,11 +109,32 @@ def get_pedido(numero_orden: str) -> dict:
     return dict(row) if row else None
 
 def get_resumen_pedido(pedido: dict) -> str:
-    """Genera texto de confirmación del pedido para enviar al cliente"""
-    items = json.loads(pedido['items']) if isinstance(pedido['items'], str) else pedido['items']
-    texto = f"📋 *RESUMEN DE TU PEDIDO*\n"
+    """
+    Genera texto de confirmación del pedido para enviar al cliente.
+
+    FIX: antes accedía directamente a pedido['numero'] y pedido['tiempo'],
+    lo que causaba KeyError cuando el pedido venía de get_pedido() (BD),
+    donde las claves son 'numero_orden' y 'tiempo_estimado'.
+    Ahora es tolerante a ambas fuentes: crear_pedido() y get_pedido().
+    """
+    # ── Claves tolerantes: dict de crear_pedido() O dict de get_pedido() ──
+    numero = pedido.get('numero') or pedido.get('numero_orden', 'N/A')
+    tiempo = pedido.get('tiempo') or pedido.get('tiempo_estimado', '?')
+    total  = pedido.get('total', 0)
+
+    # items puede venir como lista (crear_pedido) o como JSON string (BD)
+    raw_items = pedido.get('items', [])
+    if isinstance(raw_items, str):
+        try:
+            items = json.loads(raw_items)
+        except (json.JSONDecodeError, TypeError):
+            items = []
+    else:
+        items = raw_items
+
+    texto  = f"📋 *RESUMEN DE TU PEDIDO*\n"
     texto += f"━━━━━━━━━━━━━━━━━━━━━\n"
-    texto += f"🔖 Orden: `{pedido['numero']}`\n\n"
+    texto += f"🔖 Orden: `{numero}`\n\n"
     for item in items:
         subtotal = item['precio'] * item['cantidad']
         texto += f"• {item['cantidad']}x {item['nombre']}"
@@ -104,10 +142,11 @@ def get_resumen_pedido(pedido: dict) -> str:
             texto += f" ({item['sabor']})"
         texto += f" — ${subtotal:.2f}\n"
     texto += f"\n━━━━━━━━━━━━━━━━━━━━━\n"
-    texto += f"💰 *Total: ${pedido['total']:.2f}*\n"
-    texto += f"⏱️ Tiempo estimado: *{pedido['tiempo']} minutos*\n\n"
+    texto += f"💰 *Total: ${total:.2f}*\n"
+    texto += f"⏱️ Tiempo estimado: *{tiempo} minutos*\n\n"
     texto += "¿Está correcto tu pedido o deseas hacer algún cambio? 😊"
     return texto
+
 
 if __name__ == '__main__':
     # Prueba del módulo

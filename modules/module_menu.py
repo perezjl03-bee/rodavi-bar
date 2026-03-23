@@ -1,88 +1,300 @@
 # module_menu.py — Gestión del menú RODAVI BAR
-import json
-import sys
+# 100% desde BD — sin dependencia de menu.json
+#
+# Fuentes de datos:
+#   productos_config  → productos, precios, descripciones, grupos, imágenes
+#   sabores_config    → sabores por categoría (granizado, jugo, batido)
+#   horarios          → horarios de apertura/cierre
+#
+# Constantes importadas desde module_database:
+#   GRUPOS_MENU_ORDEN   → orden y nombres de secciones del menú
+#   GRUPOS_CON_SABORES  → grupos que tienen sabores gestionables
 
+import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config import MENU_PATH
 
-def cargar_menu() -> dict:
-    """Carga el menú desde el archivo JSON"""
-    with open(MENU_PATH, 'r', encoding='utf-8') as f:
-        return json.load(f)
+from modules.module_database import (
+    get_connection,
+    get_productos_config,
+    get_producto_config,
+    get_sabores,
+    get_sabores_todos,
+    get_horarios,
+    GRUPOS_MENU_ORDEN,
+    GRUPOS_CON_SABORES,
+)
+
+
+# ─────────────────────────────────────────────
+# MAPEOS DE COMPATIBILIDAD
+# ─────────────────────────────────────────────
+
+# Cuando un producto tiene grupo=NULL en la BD (transición desde sistema anterior),
+# su categoría se usa para deducir el grupo correcto.
+_CAT_TO_GRUPO_FALLBACK = {
+    "michelada":       "micheladas_clasicas",   # sin grupo → va a clásicas
+    "granizado":       "granizados",
+    "jugo":            "jugos",
+    "batido":          "batidos",
+    "bebida_caliente": "bebidas_calientes",
+    "empanada":        "empanadas",
+    "tostada":         "tostadas",
+}
+
+# Para consultar la tabla sabores_config necesitamos la categoría BD (singular),
+# no el nombre del grupo (plural). Este mapa cubre el caso en que la query
+# no encuentra ningún producto con ese grupo (BD aún sin backfill).
+_GRUPO_A_CAT = {
+    "granizados":      "granizado",
+    "jugos":           "jugo",
+    "batidos":         "batido",
+}
+
+
+# ─────────────────────────────────────────────
+# HELPERS INTERNOS
+# ─────────────────────────────────────────────
+
+def _agrupar_productos(solo_activos: bool = True) -> dict:
+    """
+    Devuelve un dict {grupo: [productos]} ordenado según GRUPOS_MENU_ORDEN.
+    Cada producto es el dict completo de productos_config.
+    Cuando grupo=NULL usa _CAT_TO_GRUPO_FALLBACK para mantener el orden correcto.
+    """
+    productos = get_productos_config(solo_activos=solo_activos)
+    agrupado = {}
+    for p in productos:
+        grupo = (p.get("grupo") or
+                 _CAT_TO_GRUPO_FALLBACK.get(p.get("categoria", ""), "otros"))
+        agrupado.setdefault(grupo, []).append(p)
+    # Ordenar según GRUPOS_MENU_ORDEN; grupos desconocidos al final
+    orden = [g for g, _ in GRUPOS_MENU_ORDEN]
+    resultado = {}
+    for g in orden:
+        if g in agrupado:
+            resultado[g] = agrupado[g]
+    for g, prods in agrupado.items():
+        if g not in resultado:
+            resultado[g] = prods
+    return resultado
+
+
+def _nombre_grupo(grupo: str) -> str:
+    """Devuelve el nombre legible de un grupo."""
+    for g, nombre in GRUPOS_MENU_ORDEN:
+        if g == grupo:
+            return nombre
+    return grupo.replace("_", " ").upper()
+
+
+def _categoria_de_grupo(grupo: str) -> str:
+    """
+    Devuelve la categoría BD del primer producto de un grupo.
+    Usado para consultar sabores_config (granizado, jugo, batido).
+    Fallback: _GRUPO_A_CAT cubre el caso en que los productos aún no tienen
+    el campo grupo seteado (transición desde sistema anterior).
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute(
+        "SELECT categoria FROM productos_config WHERE grupo=? AND activo=1 LIMIT 1",
+        (grupo,)
+    )
+    row = c.fetchone()
+    conn.close()
+    if row:
+        return row["categoria"]
+    # Fallback: si la query no encontró nada, el campo grupo aún está en NULL
+    # en la BD. Usamos el mapeo directo para obtener la categoría correcta.
+    return _GRUPO_A_CAT.get(grupo, grupo)
+
+
+def _formato_grupo_cliente(grupo: str, productos: list) -> str:
+    """
+    Formatea una sección del menú para el cliente.
+    - Grupos con sabores: línea compacta de tamaños/precios + sabores activos.
+    - Resto: lista cada producto con nombre y precio.
+    """
+    lineas = [f"*{_nombre_grupo(grupo)}*"]
+
+    if grupo in GRUPOS_CON_SABORES:
+        opciones = []
+        for p in productos:
+            corto = p["nombre"]
+            for pref in ["Granizado ", "Jugo ", "Batido "]:
+                corto = corto.replace(pref, "")
+            opciones.append(f"{corto} ${p['precio']:.2f}")
+        lineas.append("  " + " | ".join(opciones))
+        categoria = _categoria_de_grupo(grupo)
+        sabores = get_sabores(categoria, solo_activos=True)
+        if sabores:
+            lineas.append("  Sabores: " + ", ".join(sabores))
+    else:
+        for p in productos:
+            lineas.append(f"  • {p['nombre']} — *${p['precio']:.2f}*")
+
+    return "\n".join(lineas)
+
+
+def _texto_horarios() -> str:
+    """Genera el bloque de horarios desde la BD."""
+    horarios = get_horarios()
+    if not horarios:
+        return "Lun-Jue y Dom: 14:00 - 22:00\nVie, Sáb y Feriados: 14:00 - 00:00"
+
+    orden_dia = ["lunes","martes","miercoles","jueves","viernes","sabado","domingo","feriado"]
+    grupos_h: dict = {}
+    for h in sorted(horarios, key=lambda x: orden_dia.index(x["dia"]) if x["dia"] in orden_dia else 99):
+        if not h.get("activo", 1):
+            continue
+        clave = f"{h['hora_apertura']} - {h['hora_cierre']}"
+        grupos_h.setdefault(clave, []).append(h["dia"].capitalize())
+
+    ABREV = {
+        "Lunes":"Lun","Martes":"Mar","Miercoles":"Mié",
+        "Jueves":"Jue","Viernes":"Vie","Sabado":"Sáb",
+        "Domingo":"Dom","Feriado":"Feriados",
+    }
+    lineas = []
+    for horario, dias in grupos_h.items():
+        abrevs = [ABREV.get(d, d) for d in dias]
+        lineas.append(f"{', '.join(abrevs)}: {horario}")
+    return "\n".join(lineas)
+
+
+# ─────────────────────────────────────────────
+# API PÚBLICA
+# ─────────────────────────────────────────────
 
 def get_menu_texto() -> str:
-    """Devuelve el menú completo en formato texto para enviar por Telegram"""
-    menu = cargar_menu()
-    texto = "🍺 *MENÚ RODAVI BAR*\n"
+    """
+    Menú completo en texto para enviar al cliente por Telegram.
+    Lee 100% desde la BD.
+    """
+    agrupado = _agrupar_productos(solo_activos=True)
+    texto  = "🍺 *MENÚ RODAVI BAR*\n"
     texto += "━━━━━━━━━━━━━━━━━━━━━\n\n"
-    for categoria in menu['categorias'].values():
-        texto += f"*{categoria['nombre']}*\n"
-        for p in categoria['productos']:
-            texto += f"  • {p['nombre']} — *${p['precio']:.2f}*\n"
-            texto += f"    _{p['descripcion']}_\n"
-        texto += "\n"
+    for grupo, productos in agrupado.items():
+        texto += _formato_grupo_cliente(grupo, productos) + "\n\n"
     texto += "━━━━━━━━━━━━━━━━━━━━━\n"
     texto += "⏰ *Horario:*\n"
-    texto += "Lun-Jue y Dom: 14:00 - 22:00\n"
-    texto += "Vie, Sáb y Feriados: 14:00 - 00:00"
+    texto += _texto_horarios()
     return texto
+
+
+def get_menu_categoria_texto(categoria_busqueda: str) -> str:
+    """
+    Devuelve el menú de una categoría o grupo específico.
+    Acepta tanto la clave del grupo ('micheladas_clasicas') como
+    palabras clave del cliente ('micheladas', 'granizados', 'jugos', etc.).
+    Devuelve cadena vacía si no encuentra nada.
+    """
+    busqueda = categoria_busqueda.lower().strip()
+    agrupado = _agrupar_productos(solo_activos=True)
+
+    for grupo, productos in agrupado.items():
+        nombre = _nombre_grupo(grupo).lower()
+        if busqueda in grupo or busqueda in nombre:
+            return _formato_grupo_cliente(grupo, productos)
+    return ""
+
 
 def buscar_producto(nombre_busqueda: str) -> list:
-    """Busca productos por nombre, devuelve lista de coincidencias"""
-    menu = cargar_menu()
-    resultados = []
-    busqueda = nombre_busqueda.lower()
-    for categoria in menu['categorias'].values():
-        for p in categoria['productos']:
-            if busqueda in p['nombre'].lower() or busqueda in p['descripcion'].lower():
-                resultados.append(p)
-    return resultados
+    """
+    Busca productos por nombre o descripción.
+    Devuelve lista de dicts (formato productos_config).
+    Lee 100% desde la BD.
+    """
+    busqueda = nombre_busqueda.lower().strip()
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute(
+        """SELECT * FROM productos_config
+           WHERE activo=1
+             AND (LOWER(nombre) LIKE ? OR LOWER(descripcion) LIKE ?)
+           ORDER BY grupo, nombre""",
+        (f"%{busqueda}%", f"%{busqueda}%")
+    )
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return rows
+
 
 def get_producto_por_id(producto_id: str) -> dict:
-    """Devuelve un producto específico por su ID"""
-    menu = cargar_menu()
-    for categoria in menu['categorias'].values():
-        for p in categoria['productos']:
-            if p['id'] == producto_id:
-                return p
-    return None
+    """
+    Obtiene un producto por su código (id).
+    Devuelve dict o None. Lee 100% desde la BD.
+    """
+    return get_producto_config(producto_id)
+
 
 def get_menu_para_ia() -> str:
-    """Devuelve el menú en formato compacto para el contexto de la IA"""
-    menu = cargar_menu()
-    texto = "MENÚ DISPONIBLE:\n"
-    for categoria in menu['categorias'].values():
-        texto += f"\n{categoria['nombre']}:\n"
-        for p in categoria['productos']:
-            texto += f"- {p['nombre']}: ${p['precio']:.2f} ({p['descripcion']})\n"
-    return texto
+    """Alias mantenido por compatibilidad con module_ai_waiter.py."""
+    return get_menu_texto_para_ia()
 
 
 def get_menu_texto_para_ia() -> str:
-    """Genera el texto del menú desde menu.json para inyectarlo al contexto de la IA.
-    Esta es la ÚNICA fuente de verdad del menú. Si cambias un precio en menu.json,
-    la IA lo refleja automáticamente sin tocar código Python."""
+    """
+    Genera el texto del menú para inyectar al contexto de la IA (Groq).
+
+    Para grupos con sabores:
+      - Muestra tamaños/bases con sus precios.
+      - Lista los sabores ACTIVOS que el cliente puede pedir.
+      - Lista los sabores INACTIVOS para que la IA sepa que existen
+        pero no están disponibles hoy.
+    Para el resto: lista cada producto con nombre y precio.
+    Lee 100% desde la BD.
+    """
+    agrupado = _agrupar_productos(solo_activos=True)
+
     try:
-        menu = cargar_menu()
-    except Exception as e:
-        print(f"[MENU] Error al cargar menu.json: {e}")
-        return "MENÚ NO DISPONIBLE — contactar al administrador."
+        sabores_activos = get_sabores_todos()
+        sabores_inactivos: dict = {}
+        for cat in ["granizado", "jugo", "batido"]:
+            todos = get_sabores(cat, solo_activos=False)
+            inact = [s["sabor"] for s in todos if not s["activo"]]
+            if inact:
+                sabores_inactivos[cat] = inact
+    except Exception:
+        sabores_activos  = {}
+        sabores_inactivos = {}
 
     lineas = ["MENU RODAVI BAR:\n"]
 
-    for cat in menu["categorias"].values():
-        lineas.append(cat["nombre"] + ":")
-        sabores = cat.get("sabores")
-        for p in cat["productos"]:
-            if not p.get("disponible", True):
-                continue
-            lineas.append(f"- {p['nombre']}: ${p['precio']:.2f}")
-        if sabores:
-            lineas.append("Sabores: " + ", ".join(sabores))
+    for grupo, productos in agrupado.items():
+        lineas.append(_nombre_grupo(grupo) + ":")
+
+        if grupo in GRUPOS_CON_SABORES:
+            opciones = []
+            for p in productos:
+                corto = p["nombre"]
+                for pref in ["Granizado ", "Jugo ", "Batido "]:
+                    corto = corto.replace(pref, "")
+                opciones.append(f"{corto} ${p['precio']:.2f}")
+            lineas.append("- " + " | ".join(opciones))
+
+            categoria = _categoria_de_grupo(grupo)
+            activos   = sabores_activos.get(categoria, [])
+            inactivos = sabores_inactivos.get(categoria, [])
+
+            lineas.append("- Sabores disponibles: " + ", ".join(activos))
+            if inactivos:
+                lineas.append(
+                    "- Sabores agotados hoy (puedes mencionarlos si preguntan "
+                    "pero di que no están disponibles): " + ", ".join(inactivos)
+                )
+        else:
+            for p in productos:
+                lineas.append(f"- {p['nombre']}: ${p['precio']:.2f}")
+
         lineas.append("")
 
     return "\n".join(lineas)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
+    print("=== MENU CLIENTE ===")
     print(get_menu_texto())
+    print("\n=== MENU IA ===")
+    print(get_menu_texto_para_ia())

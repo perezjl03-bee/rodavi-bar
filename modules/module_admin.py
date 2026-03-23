@@ -1,12 +1,14 @@
 # module_admin.py — Panel de administración por Telegram RODAVI BAR
-# Acceso: solo ROL_ADMIN_NEGOCIO y ROL_ADMIN_TECNICO
+# Acceso: solo ROL_ADMIN_NEGOCIO
 # Activación: comando /admin en el chat personal del administrador
 #
-# INTEGRACIÓN EN main_bot.py (ya aplicada si usaste el main_bot.py generado):
-#   1. from modules.module_admin import handle_admin_command, handle_admin_callback, handle_admin_mensaje
-#   2. app.add_handler(CommandHandler("admin", handle_admin_command))
-#   3. En handle_botones → if query.data.startswith("adm_"): await handle_admin_callback(...)
-#   4. En handle_texto   → if await handle_admin_mensaje(update, context): return
+# INTEGRACIÓN EN main_bot.py:
+#   1. from modules.module_admin import (handle_admin_command, handle_admin_callback,
+#                                        handle_admin_mensaje, handle_cancelar_command)
+#   2. app.add_handler(CommandHandler("admin",    handle_admin_command))
+#      app.add_handler(CommandHandler("cancelar", handle_cancelar_command))
+#   3. En handle_botones  → if query.data.startswith("adm_"): await handle_admin_callback(...)
+#   4. En handle_texto    → if await handle_admin_mensaje(update, context): return
 
 import sys
 import json
@@ -18,8 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 
-from config import (ROL_CLIENTE, ROL_DELIVERY, ROL_EMPLEADO,
-                    ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO)
+from config import (ROL_CLIENTE, ROL_DELIVERY, ROL_EMPLEADO, ROL_ADMIN_NEGOCIO)
 from modules.module_security import (get_rol, check_rol, log_accion,
                                       get_auditoria, ROLES_ADMIN_SISTEMA)
 from modules.module_database import (
@@ -27,34 +28,32 @@ from modules.module_database import (
     get_horarios, get_horario_dia, actualizar_horario,
     get_productos_config, get_producto_config,
     actualizar_precio_producto, actualizar_descripcion_producto,
-    activar_desactivar_producto, sincronizar_productos_desde_menu
+    activar_desactivar_producto,
+    registrar_repartidor, get_repartidor, get_repartidores_disponibles,
+    actualizar_disponibilidad_repartidor,
+    insertar_producto_nuevo, actualizar_campo_usuario, actualizar_campo_producto,
+    get_sabores, insertar_sabor, actualizar_sabor_nombre,
+    toggle_sabor, CATEGORIAS_CON_SABORES,
+    GRUPOS_MENU_ORDEN,
 )
 
 # ─────────────────────────────────────────────
 # CONSTANTES
 # ─────────────────────────────────────────────
-
 PFX = "adm_"
-
-ROLES_ADMIN = {ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO}
+ROLES_ADMIN = {ROL_ADMIN_NEGOCIO}
 
 ETIQUETAS_ROL = {
-    ROL_CLIENTE:       "Clientes",
+    ROL_CLIENTE:       "Cliente",
     ROL_DELIVERY:      "Delivery",
     ROL_EMPLEADO:      "Empleado",
     ROL_ADMIN_NEGOCIO: "Admin Negocio",
-    ROL_ADMIN_TECNICO: "Admin Tecnico",
 }
 
 DIAS_SEMANA = {
-    "lunes":     "Lunes",
-    "martes":    "Martes",
-    "miercoles": "Miercoles",
-    "jueves":    "Jueves",
-    "viernes":   "Viernes",
-    "sabado":    "Sabado",
-    "domingo":   "Domingo",
-    "feriado":   "Feriados",
+    "lunes": "Lunes", "martes": "Martes", "miercoles": "Miercoles",
+    "jueves": "Jueves", "viernes": "Viernes", "sabado": "Sabado",
+    "domingo": "Domingo", "feriado": "Feriados",
 }
 
 CATEGORIAS_ORDEN = [
@@ -67,945 +66,1297 @@ CATEGORIAS_ORDEN = [
     ("tostada",         "Tostadas"),
 ]
 
+LABEL_CAT_SABOR = {
+    "granizado": "Granizados",
+    "jugo":      "Jugos",
+    "batido":    "Batidos",
+}
+
+# Mapeo grupo → categoría BD. Permite que el admin elija la sección del menú
+# al crear un producto y el sistema deduzca la categoría automáticamente.
+GRUPO_A_CATEGORIA = {
+    "micheladas_clasicas":   "michelada",
+    "micheladas_especiales": "michelada",
+    "granizados":            "granizado",
+    "jugos":                 "jugo",
+    "batidos":               "batido",
+    "bebidas_calientes":     "bebida_caliente",
+    "empanadas":             "empanada",
+    "tostadas":              "tostada",
+}
+
 # ─────────────────────────────────────────────
 # HELPERS
 # ─────────────────────────────────────────────
+def _es_admin(tid):          return check_rol(str(tid), ROLES_ADMIN)
+def _kbd(filas):             return InlineKeyboardMarkup(filas)
+def _btn(txt, cb):           return InlineKeyboardButton(txt, callback_data=cb)
+def _btn_v(dest):            return _btn("<< Volver", f"{PFX}nav|{dest}")
+def _label_cat_sabor(cat):   return LABEL_CAT_SABOR.get(cat, cat.capitalize())
+def _sabor_key(s):           return s.replace(" ", "~")
+def _sabor_decode(s):        return s.replace("~", " ")
 
-def _es_admin(telegram_id: str) -> bool:
-    return check_rol(str(telegram_id), ROLES_ADMIN)
-
-def _es_admin_tecnico(telegram_id: str) -> bool:
-    return get_rol(str(telegram_id)) == ROL_ADMIN_TECNICO
-
-def _kbd(filas: list) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(filas)
-
-def _btn(texto: str, callback: str) -> InlineKeyboardButton:
-    return InlineKeyboardButton(texto, callback_data=callback)
-
-def _btn_volver(destino: str) -> InlineKeyboardButton:
-    """
-    Boton Volver. El destino puede ser simple ("main", "usuarios")
-    o compuesto ("usr_list|0", "prod_cat|michelada").
-    Ambos se resuelven en el bloque accion == "nav" del callback handler.
-    """
-    return _btn("<< Volver", f"{PFX}nav|{destino}")
-
-async def _responder(query, texto: str, teclado=None):
-    """Edita el mensaje actual. Si falla envia uno nuevo."""
-    kwargs = {"parse_mode": "Markdown"}
+async def _resp(query, texto, teclado=None):
+    kw = {"parse_mode": "Markdown"}
     if teclado:
-        kwargs["reply_markup"] = teclado
+        kw["reply_markup"] = teclado
     try:
-        await query.edit_message_text(text=texto, **kwargs)
+        await query.edit_message_text(text=texto, **kw)
     except Exception:
         try:
-            await query.message.reply_text(text=texto, **kwargs)
+            await query.message.reply_text(text=texto, **kw)
         except Exception as e:
-            print(f"[ADMIN] Error al responder: {e}")
+            print(f"[ADMIN] _resp error: {e}")
 
+def _limpiar_tmp(ctx):
+    for k in ["_nu_tid","_nu_nombre","_nu_dir","_nu_tel",
+              "_np_nombre","_np_cat","_np_grupo","_np_precio","_np_desc",
+              "_np_costo","_np_tiempo","_np_imagen","_np_activo",
+              "_nombre_nuevo","_deliv_id","_deliv_nombre","_deliv_vehiculo",
+              "_sab_actual"]:
+        ctx.user_data.pop(k, None)
 
 # ─────────────────────────────────────────────
-# COMANDO /admin
+# /admin
 # ─────────────────────────────────────────────
-
-async def handle_admin_command(update: Update,
-                                context: ContextTypes.DEFAULT_TYPE):
-    telegram_id = str(update.effective_user.id)
-    if not _es_admin(telegram_id):
-        await update.message.reply_text(
-            "No tienes permiso para acceder al panel de administracion.")
-        log_accion(telegram_id, "acceso_denegado_admin", {"cmd": "/admin"})
+async def handle_admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    tid = str(update.effective_user.id)
+    if not _es_admin(tid):
+        await update.message.reply_text("No tienes permiso para acceder al panel.")
+        log_accion(tid, "acceso_denegado_admin", {"cmd": "/admin"})
         return
     context.user_data.pop("admin_estado", None)
     context.user_data.pop("admin_param", None)
-    log_accion(telegram_id, "acceso_panel_admin", {})
+    _limpiar_tmp(context)
+    log_accion(tid, "acceso_panel_admin", {})
     await update.message.reply_text(
-        text=_texto_menu_principal(),
-        reply_markup=_teclado_menu_principal(telegram_id),
+        text=_txt_main(),
+        reply_markup=_kbd_main(tid),
         parse_mode="Markdown"
     )
 
+def _txt_main():
+    return "*PANEL DE ADMINISTRACION — RODAVI BAR*\nQue deseas gestionar?"
 
-def _texto_menu_principal() -> str:
-    return (
-        "*PANEL DE ADMINISTRACION - RODAVI BAR*\n"
-        "Que deseas gestionar?"
-    )
-
-def _teclado_menu_principal(telegram_id: str) -> InlineKeyboardMarkup:
-    filas = [
-        [_btn("Usuarios",        f"{PFX}nav|usuarios"),
-         _btn("Productos",       f"{PFX}nav|productos")],
-        [_btn("Horarios",        f"{PFX}nav|horarios"),
-         _btn("Pedidos activos", f"{PFX}nav|pedidos")],
-        [_btn("Reportes",        f"{PFX}nav|reportes")],
-    ]
-    if _es_admin_tecnico(telegram_id):
-        filas.append([_btn("Sistema (tecnico)", f"{PFX}nav|sistema")])
-    return _kbd(filas)
-
+def _kbd_main(tid):
+    return _kbd([
+        [_btn("👥 Usuarios",        f"{PFX}nav|usuarios"),
+         _btn("🍹 Productos",       f"{PFX}nav|productos")],
+        [_btn("⏰ Horarios",        f"{PFX}nav|horarios"),
+         _btn("📋 Pedidos activos", f"{PFX}nav|pedidos")],
+        [_btn("📊 Reportes",        f"{PFX}nav|reportes"),
+         _btn("⭐ Sugerencias",     f"{PFX}nav|sugerencias")],
+        [_btn("🛵 Delivery",        f"{PFX}nav|delivery"),
+         _btn("🔧 Sistema",         f"{PFX}nav|sistema")],
+    ])
 
 # ─────────────────────────────────────────────
-# HANDLER PRINCIPAL DE CALLBACKS
+# CALLBACK ROUTER
 # ─────────────────────────────────────────────
-
-async def handle_admin_callback(update: Update,
-                                 context: ContextTypes.DEFAULT_TYPE):
-    query       = update.callback_query
+async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
     await query.answer()
-    telegram_id = str(query.from_user.id)
-
-    if not _es_admin(telegram_id):
+    tid = str(query.from_user.id)
+    if not _es_admin(tid):
         await query.answer("Sin permiso.", show_alert=True)
         return
 
-    # Parsear: quitar prefijo "adm_", luego separar por "|"
     data   = query.data[len(PFX):]
     partes = data.split("|")
     accion = partes[0]
     p1     = partes[1] if len(partes) > 1 else ""
     p2     = partes[2] if len(partes) > 2 else ""
 
-    # ── NAVEGACION ───────────────────────────────────────────────────────
+    # ── NAV ──────────────────────────────────────────────────────────────
     if accion == "nav":
-        destino = p1
-        # Destinos simples
-        if destino == "main":
-            await _responder(query, _texto_menu_principal(),
-                             _teclado_menu_principal(telegram_id))
-        elif destino == "usuarios":
-            await _pantalla_usuarios(query, telegram_id)
-        elif destino == "productos":
-            await _pantalla_productos(query, telegram_id)
-        elif destino == "horarios":
-            await _pantalla_horarios(query, telegram_id)
-        elif destino == "pedidos":
-            await _pantalla_pedidos(query, telegram_id)
-        elif destino == "reportes":
-            await _pantalla_reportes(query, telegram_id)
-        elif destino == "sistema":
-            await _pantalla_sistema(query, telegram_id)
-        # Destinos compuestos — esto es lo que corrige el bug de Volver
-        elif destino == "usr_list":
-            pagina = int(p2) if p2.isdigit() else 0
-            await _listar_usuarios(query, telegram_id, pagina)
-        elif destino == "usr_det":
-            await _detalle_usuario(query, telegram_id, target_id=p2)
-        elif destino == "prod_cat":
-            await _listar_productos_cat(query, telegram_id, categoria=p2)
-        elif destino == "prod_det":
-            await _detalle_producto(query, telegram_id, codigo=p2)
+        d = p1
+        if   d == "main":        await _resp(query, _txt_main(), _kbd_main(tid))
+        elif d == "usuarios":    await _pant_usuarios(query, tid)
+        elif d == "productos":   await _pant_productos(query, tid)
+        elif d == "horarios":    await _pant_horarios(query, tid)
+        elif d == "pedidos":     await _pant_pedidos(query, tid)
+        elif d == "reportes":    await _pant_reportes(query, tid)
+        elif d == "sugerencias": await _pant_sugerencias(query, tid)
+        elif d == "delivery":    await _pant_delivery(query, tid)
+        elif d == "sistema":     await _pant_sistema(query, tid)
+        elif d == "usr_list":
+            await _list_usuarios(query, tid, int(p2) if p2.isdigit() else 0)
+        elif d == "usr_det":     await _det_usuario(query, tid, p2)
+        elif d == "prod_ver":    await _pant_prod_ver(query, tid)
+        elif d == "prod_cat":    await _list_prod_cat(query, tid, p2)
+        elif d == "prod_det":    await _det_producto(query, tid, p2)
+        elif d == "sab_cats":    await _pant_sab_cats(query, tid)
+        elif d == "sab_list":    await _list_sabores(query, tid, p2)
+        elif d == "deliv_det":   await _det_repartidor(query, tid, p2)
 
     # ── USUARIOS ─────────────────────────────────────────────────────────
     elif accion == "usr_list":
-        pagina = int(p1) if p1.isdigit() else 0
-        await _listar_usuarios(query, telegram_id, pagina)
-
-    elif accion == "usr_det":
-        await _detalle_usuario(query, telegram_id, target_id=p1)
-
+        await _list_usuarios(query, tid, int(p1) if p1.isdigit() else 0)
+    elif accion == "usr_det":    await _det_usuario(query, tid, p1)
+    elif accion == "usr_ver":    await _list_usuarios(query, tid, 0)
+    elif accion == "usr_inact":  await _list_usuarios_inact(query, tid)
+    elif accion == "usr_itog":   await _toggle_usuario_rapido(query, tid, p1)
+    elif accion == "usr_ingr":
+        _limpiar_tmp(context)
+        context.user_data["admin_estado"] = "usr_esp_tid"
+        await _resp(query,
+            "*INGRESAR USUARIO*\n\nPaso 1/5 — Telegram ID\n\n"
+            "Escribe el ID de Telegram del nuevo usuario.\n"
+            "_(El usuario puede obtenerlo escribiendole a @userinfobot)_\n\n"
+            "_Escribe /cancelar para salir._")
     elif accion == "usr_nuevo":
-        context.user_data["admin_estado"] = "esperando_id_nuevo_usuario"
-        await _responder(
-            query,
-            "*NUEVO USUARIO*\n"
-            "Escribe el *Telegram ID* del nuevo usuario.\n\n"
-            "Para saber el ID de alguien, pidele que le escriba a @userinfobot en Telegram.\n\n"
-            "_Escribe /cancelar para salir._"
-        )
-
-    elif accion == "usr_crear":
-        # p1 = target_id, p2 = rol elegido
-        await _crear_usuario(query, telegram_id, target_id=p1, rol=p2,
-                              nombre=context.user_data.pop("_nombre_nuevo", "Nuevo Usuario"))
-
-    elif accion == "usr_rol":
-        await _seleccionar_rol(query, telegram_id, target_id=p1)
-
-    elif accion == "usr_setrole":
-        await _aplicar_rol(query, telegram_id, target_id=p1, nuevo_rol=p2)
-
-    elif accion == "usr_toggle":
-        await _toggle_usuario(query, telegram_id, target_id=p1, activo=(p2 == "1"))
-
-    elif accion == "usr_edit":
-        # p1 = target_id, p2 = campo
-        await _iniciar_edicion_usuario(query, context, telegram_id,
-                                        target_id=p1, campo=p2)
+        _limpiar_tmp(context)
+        context.user_data["admin_estado"] = "usr_esp_tid"
+        await _resp(query,
+            "*INGRESAR USUARIO*\n\nPaso 1/5 — Telegram ID\n\n"
+            "Escribe el ID de Telegram del nuevo usuario.\n\n"
+            "_Escribe /cancelar para salir._")
+    elif accion == "usr_crear":  await _crear_usuario(query, context, tid, p1, p2)
+    elif accion == "usr_rol":    await _sel_rol(query, tid, p1)
+    elif accion == "usr_setrole":await _aplicar_rol(query, tid, p1, p2)
+    elif accion == "usr_toggle": await _toggle_usuario(query, tid, p1, p2 == "1")
+    elif accion == "usr_edit":   await _ini_edit_usuario(query, context, tid, p1, p2)
 
     # ── PRODUCTOS ────────────────────────────────────────────────────────
-    elif accion == "prod_cat":
-        await _listar_productos_cat(query, telegram_id, categoria=p1)
-
-    elif accion == "prod_det":
-        await _detalle_producto(query, telegram_id, codigo=p1)
-
+    elif accion == "prod_ver":   await _pant_prod_ver(query, tid)
+    elif accion == "prod_inact": await _pant_prod_inact(query, tid)
+    elif accion == "prod_ptog":  await _toggle_prod_rapido(query, tid, p1)
+    elif accion == "prod_cat":   await _list_prod_cat(query, tid, p1)
+    elif accion == "prod_det":   await _det_producto(query, tid, p1)
+    elif accion == "prod_ingr":
+        _limpiar_tmp(context)
+        context.user_data["admin_estado"] = "prod_esp_nombre"
+        await _resp(query,
+            "*INGRESAR PRODUCTO*\n\nPaso 1/7 — Nombre\n\n"
+            "Escribe el nombre del producto:\n\n"
+            "_Escribe /cancelar para salir._")
+    elif accion == "prod_ingr_cat":
+        grupo    = p1
+        categoria = GRUPO_A_CATEGORIA.get(grupo, grupo)
+        context.user_data["_np_grupo"]    = grupo
+        context.user_data["_np_cat"]      = categoria
+        context.user_data["admin_estado"] = "prod_esp_precio"
+        # Nombre del grupo para mostrar en el resumen
+        grupo_n = next((n for g, n in GRUPOS_MENU_ORDEN if g == grupo), grupo)
+        nombre  = context.user_data.get("_np_nombre", "")
+        await _resp(query,
+            f"*INGRESAR PRODUCTO*\n\nNombre: *{nombre}*\nSeccion: *{grupo_n}*\n\n"
+            f"Paso 3/7 — Precio de venta\n\nEscribe el precio (ej: 3.50):\n\n"
+            "_Escribe /cancelar para salir._")
+    elif accion == "prod_ingr_est":
+        context.user_data["_np_activo"] = (p1 == "1")
+        await _guardar_prod_nuevo(query, context, tid)
     elif accion == "prod_precio":
         prod = get_producto_config(p1)
-        nombre = prod["nombre"] if prod else p1
         context.user_data["admin_estado"] = "esperando_precio"
         context.user_data["admin_param"]  = p1
-        await _responder(
-            query,
-            f"*Cambiar precio: {nombre}*\n"
+        await _resp(query,
+            f"*Cambiar precio: {prod['nombre'] if prod else p1}*\n"
             f"Precio actual: *${prod['precio']:.2f}*\n\n"
-            f"Escribe el nuevo precio (solo el numero, ej: 3.50)\n\n"
-            f"_Escribe /cancelar para salir._"
-        )
-
+            "Escribe el nuevo precio (ej: 3.50)\n\n_Escribe /cancelar para salir._")
     elif accion == "prod_desc":
         prod = get_producto_config(p1)
-        nombre      = prod["nombre"] if prod else p1
-        desc_actual = (prod.get("descripcion") or "Sin descripcion") if prod else ""
+        desc = (prod.get("descripcion") or "Sin descripcion") if prod else ""
         context.user_data["admin_estado"] = "esperando_descripcion"
         context.user_data["admin_param"]  = p1
-        await _responder(
-            query,
-            f"*Editar descripcion: {nombre}*\n"
-            f"Descripcion actual: _{desc_actual}_\n\n"
-            f"Escribe la nueva descripcion o ingredientes:\n\n"
-            f"_Escribe /cancelar para salir._"
-        )
+        await _resp(query,
+            f"*Editar caracteristicas: {prod['nombre'] if prod else p1}*\n"
+            f"Actual: _{desc}_\n\nEscribe las nuevas caracteristicas:\n\n"
+            "_Escribe /cancelar para salir._")
+    elif accion == "prod_edit":  await _ini_edit_prod(query, context, tid, p1, p2)
+    elif accion == "prod_toggle":await _toggle_prod(query, tid, p1)
 
-    elif accion == "prod_toggle":
-        await _toggle_producto(query, telegram_id, codigo=p1)
-
-    elif accion == "prod_sync":
-        await _sincronizar_menu(query, telegram_id)
+    # ── SABORES ──────────────────────────────────────────────────────────
+    elif accion == "sab_cats":
+        await _pant_sab_cats(query, tid)
+    elif accion == "sab_list":
+        await _list_sabores(query, tid, p1)
+    elif accion == "sab_ingr":
+        context.user_data["admin_estado"] = "sab_esp_nombre"
+        context.user_data["admin_param"]  = p1
+        cat_label = _label_cat_sabor(p1)
+        await _resp(query,
+            f"*AGREGAR SABOR — {cat_label}*\n\n"
+            "Escribe el nombre del nuevo sabor:\n\n"
+            "_Escribe /cancelar para salir._")
+    elif accion == "sab_tog":
+        await _toggle_sabor_rapido(query, tid, p1, _sabor_decode(p2))
+    elif accion == "sab_ren":
+        sabor = _sabor_decode(p2)
+        context.user_data["admin_estado"] = "sab_esp_nuevo_nombre"
+        context.user_data["admin_param"]  = p1
+        context.user_data["_sab_actual"]  = sabor
+        cat_label = _label_cat_sabor(p1)
+        await _resp(query,
+            f"*RENOMBRAR SABOR — {cat_label}*\n\n"
+            f"Sabor actual: *{sabor}*\n\n"
+            "Escribe el nuevo nombre:\n\n"
+            "_Escribe /cancelar para salir._")
 
     # ── HORARIOS ─────────────────────────────────────────────────────────
     elif accion == "hora_edit":
-        dia     = p1
-        horario = get_horario_dia(dia)
-        actual  = f"{horario['hora_apertura']} - {horario['hora_cierre']}" if horario else "No definido"
+        h = get_horario_dia(p1)
+        actual = f"{h['hora_apertura']} - {h['hora_cierre']}" if h else "No definido"
         context.user_data["admin_estado"] = "esperando_horario"
-        context.user_data["admin_param"]  = dia
-        await _responder(
-            query,
-            f"*Editar horario: {DIAS_SEMANA.get(dia, dia)}*\n"
-            f"Horario actual: `{actual}`\n\n"
-            f"Escribe el nuevo horario en este formato exacto:\n"
-            f"`14:00-22:00`\n\n"
-            f"_Escribe /cancelar para salir._"
-        )
+        context.user_data["admin_param"]  = p1
+        await _resp(query,
+            f"*Editar horario: {DIAS_SEMANA.get(p1, p1)}*\n"
+            f"Actual: `{actual}`\n\nFormato exacto: `14:00-22:00`\n\n"
+            "_Escribe /cancelar para salir._")
 
     # ── PEDIDOS ──────────────────────────────────────────────────────────
-    elif accion == "ped_det":
-        await _detalle_pedido(query, telegram_id, numero_orden=p1)
+    elif accion == "ped_det":    await _det_pedido(query, tid, p1)
 
     # ── SISTEMA ──────────────────────────────────────────────────────────
-    elif accion == "sist_audit":
-        await _ver_auditoria(query, telegram_id)
-    elif accion == "sist_spam":
-        await _ver_bloqueados(query, telegram_id)
-    elif accion == "sist_stats":
-        await _ver_estadisticas(query, telegram_id)
+    elif accion == "sist_audit": await _ver_auditoria(query, tid)
+    elif accion == "sist_spam":  await _ver_bloqueados(query, tid)
+    elif accion == "sist_stats": await _ver_stats(query, tid)
+
+    # ── SUGERENCIAS ──────────────────────────────────────────────────────
+    elif accion == "sug_pag":
+        await _list_sugerencias(query, tid, int(p1) if p1.isdigit() else 0)
+    elif accion == "sug_det":    await _det_sugerencia(query, tid, p1)
+
+    # ── DELIVERY ─────────────────────────────────────────────────────────
+    elif accion == "deliv_list": await _list_repartidores(query, tid)
+    elif accion == "deliv_det":  await _det_repartidor(query, tid, p1)
+    elif accion == "deliv_nuevo":
+        context.user_data["admin_estado"] = "deliv_esperando_id"
+        await _resp(query,
+            "*NUEVO REPARTIDOR*\n\nEscribe el Telegram ID del repartidor.\n\n"
+            "_Escribe /cancelar para salir._")
+    elif accion == "deliv_toggle":
+        await _toggle_repartidor(query, tid, p1, p2 == "1")
 
 
 # ─────────────────────────────────────────────
-# HANDLER DE TEXTO EN FLUJOS ADMIN
+# HANDLER DE TEXTO
 # ─────────────────────────────────────────────
-
-async def handle_admin_mensaje(update: Update,
-                                context: ContextTypes.DEFAULT_TYPE) -> bool:
-    """
-    Llamado desde handle_texto en main_bot.py ANTES del flujo normal.
-    Retorna True si el mensaje fue procesado aqui (main_bot debe hacer return).
-    """
+async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
     estado = context.user_data.get("admin_estado")
     if not estado:
         return False
-
-    telegram_id = str(update.effective_user.id)
-    if not _es_admin(telegram_id):
+    tid = str(update.effective_user.id)
+    if not _es_admin(tid):
         context.user_data.pop("admin_estado", None)
         return False
 
-    texto = update.message.text.strip()
+    texto = (update.message.text or "").strip()
     param = context.user_data.get("admin_param", "")
 
-    # Cancelar cualquier flujo
     if texto.lower() in ["/cancelar", "cancelar"]:
         context.user_data.pop("admin_estado", None)
-        context.user_data.pop("admin_param", None)
-        await update.message.reply_text(
-            "Operacion cancelada. Usa /admin para volver al panel.")
+        context.user_data.pop("admin_param",  None)
+        _limpiar_tmp(context)
+        await update.message.reply_text("Operacion cancelada. Usa /admin para volver al panel.")
         return True
 
-    # ── Nuevo usuario: recibir Telegram ID ──────────────────────────────
-    if estado == "esperando_id_nuevo_usuario":
+    # ── USUARIO NUEVO ────────────────────────────────────────────────────
+    if estado == "usr_esp_tid":
         if not texto.isdigit():
             await update.message.reply_text(
-                "El Telegram ID debe ser solo numeros (ej: 123456789)\n"
-                "_Escribe /cancelar para salir._",
-                parse_mode="Markdown"
-            )
+                "El Telegram ID debe ser solo numeros (ej: 123456789)\n_/cancelar para salir._",
+                parse_mode="Markdown")
             return True
-        context.user_data["admin_estado"] = "esperando_nombre_nuevo_usuario"
-        context.user_data["admin_param"]  = texto
+        context.user_data["_nu_tid"]      = texto
+        context.user_data["admin_estado"] = "usr_esp_nombre"
         await update.message.reply_text(
-            f"ID recibido: `{texto}`\n\n"
-            f"Ahora escribe el *nombre* de este usuario:\n\n"
-            f"_Escribe /cancelar para salir._",
-            parse_mode="Markdown"
-        )
+            f"*Paso 2/5 — Nombre*\nID: `{texto}`\n\nEscribe el nombre completo:\n\n_/cancelar para salir._",
+            parse_mode="Markdown")
         return True
 
-    # ── Nuevo usuario: recibir nombre y mostrar selector de rol ─────────
-    if estado == "esperando_nombre_nuevo_usuario":
+    if estado == "usr_esp_nombre":
         if len(texto) < 2:
-            await update.message.reply_text(
-                "El nombre es muy corto. Intentalo de nuevo.\n"
-                "_Escribe /cancelar para salir._",
-                parse_mode="Markdown"
-            )
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar para salir._", parse_mode="Markdown")
             return True
-        tid_nuevo = param
-        context.user_data["_nombre_nuevo"] = texto  # guardamos para la creacion
-        roles = [ROL_CLIENTE, ROL_EMPLEADO, ROL_DELIVERY, ROL_ADMIN_NEGOCIO]
-        filas = [[_btn(ETIQUETAS_ROL[r], f"{PFX}usr_crear|{tid_nuevo}|{r}")] for r in roles]
+        context.user_data["_nu_nombre"]   = texto
+        context.user_data["admin_estado"] = "usr_esp_dir"
         await update.message.reply_text(
-            f"Nombre: *{texto}*\n\nQue rol le asignas?",
-            reply_markup=_kbd(filas),
-            parse_mode="Markdown"
-        )
-        context.user_data.pop("admin_estado", None)
-        context.user_data.pop("admin_param", None)
+            f"*Paso 3/5 — Direccion*\nNombre: *{texto}*\n\nEscribe la direccion _(o 'saltar')_:",
+            parse_mode="Markdown")
         return True
 
-    # ── Editar nombre de usuario ─────────────────────────────────────────
-    if estado == "esperando_nuevo_nombre_usuario":
+    if estado == "usr_esp_dir":
+        context.user_data["_nu_dir"]      = None if texto.lower() == "saltar" else texto
+        context.user_data["admin_estado"] = "usr_esp_tel"
+        await update.message.reply_text(
+            "*Paso 4/5 — Telefono*\n\nEscribe el telefono _(o 'saltar')_:",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "usr_esp_tel":
+        context.user_data["_nu_tel"] = None if texto.lower() == "saltar" else texto
+        tid_nuevo = context.user_data.get("_nu_tid", "")
+        nombre    = context.user_data.get("_nu_nombre", "")
+        roles     = [ROL_CLIENTE, ROL_EMPLEADO, ROL_DELIVERY, ROL_ADMIN_NEGOCIO]
+        filas     = [[_btn(ETIQUETAS_ROL[r], f"{PFX}usr_crear|{tid_nuevo}|{r}")] for r in roles]
+        context.user_data.pop("admin_estado", None)
+        await update.message.reply_text(
+            f"*Paso 5/5 — Rol*\n\nID: `{tid_nuevo}`\nNombre: *{nombre}*\n\nSelecciona el rol:",
+            reply_markup=_kbd(filas), parse_mode="Markdown")
+        return True
+
+    # ── EDITAR USUARIO ────────────────────────────────────────────────────
+    if estado == "usr_edit_nombre":
         if len(texto) < 2:
-            await update.message.reply_text(
-                "Nombre muy corto. Intentalo de nuevo.\n"
-                "_Escribe /cancelar para salir._",
-                parse_mode="Markdown"
-            )
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar_", parse_mode="Markdown")
             return True
-        conn = get_connection()
-        conn.execute("UPDATE usuarios SET nombre = ? WHERE telegram_id = ?", (texto, param))
-        conn.commit()
-        conn.close()
-        log_accion(telegram_id, "usuario_nombre_editado",
-                   {"target": param, "nuevo_nombre": texto})
-        context.user_data.pop("admin_estado", None)
-        context.user_data.pop("admin_param", None)
+        from modules.module_database import actualizar_campo_usuario
+        exito = actualizar_campo_usuario(param, "nombre", texto, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
         await update.message.reply_text(
-            f"Nombre actualizado a *{texto}*\n\nUsa /admin para continuar.",
-            parse_mode="Markdown"
-        )
+            (f"Nombre actualizado: *{texto}*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin para continuar.",
+            parse_mode="Markdown")
+        if exito: log_accion(tid, "usuario_nombre_actualizado", {"target": param, "nuevo": texto})
         return True
 
-    # ── Cambiar precio ───────────────────────────────────────────────────
+    if estado == "esperando_nuevo_nombre_usuario":   # legacy
+        if len(texto) < 2:
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar_", parse_mode="Markdown")
+            return True
+        from modules.module_database import actualizar_campo_usuario
+        exito = actualizar_campo_usuario(param, "nombre", texto, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        await update.message.reply_text(
+            (f"Nombre actualizado: *{texto}*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "usr_edit_dir":
+        v = None if texto.lower() in ["ninguna","saltar","-"] else texto
+        from modules.module_database import actualizar_campo_usuario
+        exito = actualizar_campo_usuario(param, "direccion", v, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        await update.message.reply_text(
+            (f"Direccion actualizada: *{v}*" if v and exito else ("Direccion eliminada." if exito else "No se pudo actualizar.")) + "\n\nUsa /admin.",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "usr_edit_tel":
+        v = None if texto.lower() in ["ninguno","saltar","-"] else texto
+        from modules.module_database import actualizar_campo_usuario
+        exito = actualizar_campo_usuario(param, "telefono", v, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        await update.message.reply_text(
+            (f"Telefono actualizado: *{v}*" if v and exito else ("Telefono eliminado." if exito else "No se pudo actualizar.")) + "\n\nUsa /admin.",
+            parse_mode="Markdown")
+        return True
+
+    # ── PRODUCTO NUEVO ────────────────────────────────────────────────────
+    if estado == "prod_esp_nombre":
+        if len(texto) < 2:
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar_", parse_mode="Markdown")
+            return True
+        context.user_data["_np_nombre"] = texto
+        filas = [[_btn(grupo_n, f"{PFX}prod_ingr_cat|{grupo_id}")] for grupo_id, grupo_n in GRUPOS_MENU_ORDEN]
+        filas.append([_btn("Cancelar", f"{PFX}nav|productos")])
+        context.user_data.pop("admin_estado", None)
+        await update.message.reply_text(
+            f"*Paso 2/7 — Seccion del menu*\nNombre: *{texto}*\n\nElige la seccion donde aparecera:",
+            reply_markup=_kbd(filas), parse_mode="Markdown")
+        return True
+
+    if estado == "prod_esp_precio":
+        try:
+            precio = float(texto.replace(",", "."))
+            if precio <= 0: raise ValueError
+        except ValueError:
+            await update.message.reply_text("Precio invalido. Escribe un numero mayor a 0 (ej: 3.50)\n_/cancelar_", parse_mode="Markdown")
+            return True
+        context.user_data["_np_precio"]   = precio
+        context.user_data["admin_estado"] = "prod_esp_desc"
+        await update.message.reply_text(
+            f"*Paso 4/7 — Caracteristicas*\nPrecio: *${precio:.2f}*\n\nEscribe ingredientes o caracteristicas _(o 'saltar')_:",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "prod_esp_desc":
+        context.user_data["_np_desc"]     = "" if texto.lower() == "saltar" else texto
+        context.user_data["admin_estado"] = "prod_esp_costo"
+        await update.message.reply_text(
+            "*Paso 5/7 — Costo de produccion*\n\nEscribe el costo (ej: 1.20) _(o 'saltar')_:",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "prod_esp_costo":
+        if texto.lower() == "saltar":
+            costo = 0.0
+        else:
+            try:
+                costo = float(texto.replace(",", "."))
+                if costo < 0: raise ValueError
+            except ValueError:
+                await update.message.reply_text("Costo invalido. Escribe un numero o 'saltar'.\n_/cancelar_", parse_mode="Markdown")
+                return True
+        context.user_data["_np_costo"]    = costo
+        context.user_data["admin_estado"] = "prod_esp_tiempo"
+        await update.message.reply_text(
+            "*Paso 6/7 — Tiempo de preparacion*\n\nEscribe minutos (ej: 5) _(o 'saltar')_:",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "prod_esp_tiempo":
+        if texto.lower() == "saltar":
+            tiempo = 0
+        else:
+            try:
+                tiempo = int(float(texto))
+                if tiempo < 0: raise ValueError
+            except ValueError:
+                await update.message.reply_text("Tiempo invalido. Escribe entero (ej: 5) o 'saltar'.\n_/cancelar_", parse_mode="Markdown")
+                return True
+        context.user_data["_np_tiempo"]   = tiempo
+        context.user_data["admin_estado"] = "prod_esp_imagen"
+        await update.message.reply_text(
+            "*Paso 7/7 — Imagen*\n\n"
+            "Escribe el nombre del archivo (ej: granizado_coco.jpg)\n"
+            "El archivo debe estar en la carpeta media/menu_images/\n\n"
+            "_(o 'saltar' para omitir)_\n\n_/cancelar_",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "prod_esp_imagen":
+        context.user_data["_np_imagen"] = None if texto.lower() == "saltar" else texto
+        nombre  = context.user_data.get("_np_nombre", "")
+        grupo   = context.user_data.get("_np_grupo", "")
+        grupo_n = next((n for g, n in GRUPOS_MENU_ORDEN if g == grupo), grupo)
+        precio  = context.user_data.get("_np_precio", 0)
+        await update.message.reply_text(
+            f"*Ultimo paso — Estado inicial*\n\nNombre: *{nombre}*\nSeccion: *{grupo_n}*\nPrecio: *${precio:.2f}*\n\nEstar disponible desde el inicio?",
+            reply_markup=_kbd([
+                [_btn("Disponible",    f"{PFX}prod_ingr_est|1")],
+                [_btn("No disponible", f"{PFX}prod_ingr_est|0")],
+                [_btn("Cancelar",      f"{PFX}nav|productos")],
+            ]),
+            parse_mode="Markdown")
+        return True
+
+    # ── EDITAR PRODUCTO ────────────────────────────────────────────────────
     if estado == "esperando_precio":
         try:
-            nuevo_precio = float(texto.replace(",", "."))
-            if nuevo_precio <= 0:
-                raise ValueError
+            v = float(texto.replace(",", "."))
+            if v <= 0: raise ValueError
         except ValueError:
-            await update.message.reply_text(
-                "Precio invalido. Escribe solo el numero (ej: 3.50)\n"
-                "_Escribe /cancelar para salir._",
-                parse_mode="Markdown"
-            )
+            await update.message.reply_text("Precio invalido (ej: 3.50)\n_/cancelar_", parse_mode="Markdown")
             return True
-        prod            = get_producto_config(param)
-        precio_anterior = prod["precio"] if prod else "?"
-        exito           = actualizar_precio_producto(param, nuevo_precio, telegram_id)
-        context.user_data.pop("admin_estado", None)
-        context.user_data.pop("admin_param", None)
-        if exito:
-            log_accion(telegram_id, "precio_actualizado",
-                       {"codigo": param, "anterior": precio_anterior, "nuevo": nuevo_precio})
-            await update.message.reply_text(
-                f"Precio actualizado:\n"
-                f"*{prod['nombre'] if prod else param}*\n"
-                f"Anterior: ${precio_anterior} -> Nuevo: *${nuevo_precio:.2f}*\n\n"
-                f"Usa /admin para continuar.",
-                parse_mode="Markdown"
-            )
-        else:
-            await update.message.reply_text("No se encontro el producto. Usa /admin.")
+        exito = actualizar_campo_producto(param, "precio", v, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        if exito: log_accion(tid, "precio_actualizado", {"codigo": param, "precio": v})
+        await update.message.reply_text(
+            (f"Precio actualizado: *${v:.2f}*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
+            parse_mode="Markdown")
         return True
 
-    # ── Cambiar descripcion ──────────────────────────────────────────────
     if estado == "esperando_descripcion":
-        if len(texto) < 5:
-            await update.message.reply_text(
-                "La descripcion es muy corta. Escribe algo mas descriptivo.\n"
-                "_Escribe /cancelar para salir._",
-                parse_mode="Markdown"
-            )
-            return True
-        prod  = get_producto_config(param)
-        exito = actualizar_descripcion_producto(param, texto, telegram_id)
-        context.user_data.pop("admin_estado", None)
-        context.user_data.pop("admin_param", None)
-        if exito:
-            log_accion(telegram_id, "descripcion_actualizada",
-                       {"codigo": param, "nueva": texto[:80]})
-            await update.message.reply_text(
-                f"Descripcion actualizada para *{prod['nombre'] if prod else param}*\n\n"
-                f"Usa /admin para continuar.",
-                parse_mode="Markdown"
-            )
-        else:
-            await update.message.reply_text("No se encontro el producto. Usa /admin.")
+        exito = actualizar_campo_producto(param, "descripcion", texto, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        if exito: log_accion(tid, "descripcion_actualizada", {"codigo": param})
+        await update.message.reply_text(
+            ("Caracteristicas actualizadas." if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
+            parse_mode="Markdown")
         return True
 
-    # ── Cambiar horario ──────────────────────────────────────────────────
-    if estado == "esperando_horario":
-        import re
-        match = re.match(r'^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$', texto.strip())
-        if not match:
-            await update.message.reply_text(
-                "Formato incorrecto. Usa exactamente: `14:00-22:00`\n"
-                "_Escribe /cancelar para salir._",
-                parse_mode="Markdown"
-            )
+    if estado == "prod_edit_nombre":
+        if len(texto) < 2:
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar_", parse_mode="Markdown")
             return True
-        apertura = match.group(1)
-        cierre   = match.group(2)
-        exito    = actualizar_horario(param, apertura, cierre, telegram_id)
-        context.user_data.pop("admin_estado", None)
-        context.user_data.pop("admin_param", None)
+        exito = actualizar_campo_producto(param, "nombre", texto, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        if exito: log_accion(tid, "producto_nombre_actualizado", {"codigo": param, "nuevo": texto})
+        await update.message.reply_text(
+            (f"Nombre actualizado: *{texto}*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "prod_edit_costo":
+        v = 0.0 if texto.lower() in ["saltar","-"] else None
+        if v is None:
+            try:
+                v = float(texto.replace(",", "."))
+                if v < 0: raise ValueError
+            except ValueError:
+                await update.message.reply_text("Costo invalido.\n_/cancelar_", parse_mode="Markdown")
+                return True
+        exito = actualizar_campo_producto(param, "costo_produccion", v, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        await update.message.reply_text(
+            (f"Costo actualizado: *${v:.2f}*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "prod_edit_tiempo":
+        v = 0 if texto.lower() in ["saltar","-"] else None
+        if v is None:
+            try:
+                v = int(float(texto))
+                if v < 0: raise ValueError
+            except ValueError:
+                await update.message.reply_text("Tiempo invalido (ej: 5).\n_/cancelar_", parse_mode="Markdown")
+                return True
+        exito = actualizar_campo_producto(param, "tiempo_preparacion", v, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        await update.message.reply_text(
+            (f"Tiempo actualizado: *{v} min*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "prod_edit_imagen":
+        v = None if texto.lower() in ["saltar","-","ninguna"] else texto
+        exito = actualizar_campo_producto(param, "imagen_path", v, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        msg = (f"Imagen actualizada: *{v}*" if v and exito else ("Imagen eliminada." if exito else "No se pudo actualizar."))
+        await update.message.reply_text(msg + "\n\nUsa /admin.", parse_mode="Markdown")
+        return True
+
+    # ── SABORES ────────────────────────────────────────────────────────────
+    if estado == "sab_esp_nombre":
+        if len(texto) < 2:
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar_", parse_mode="Markdown")
+            return True
+        cat_label = _label_cat_sabor(param)
+        exito = insertar_sabor(param, texto, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
         if exito:
-            dia_legible = DIAS_SEMANA.get(param, param)
-            log_accion(telegram_id, "horario_actualizado",
-                       {"dia": param, "apertura": apertura, "cierre": cierre})
+            log_accion(tid, "sabor_nuevo", {"categoria": param, "sabor": texto})
             await update.message.reply_text(
-                f"Horario actualizado:\n"
-                f"*{dia_legible}*: {apertura} - {cierre}\n\n"
-                f"Usa /admin para continuar.",
-                parse_mode="Markdown"
-            )
+                f"Sabor *{texto}* agregado en {cat_label}.\n\nUsa /admin para continuar.",
+                parse_mode="Markdown")
+        else:
+            await update.message.reply_text(
+                f"El sabor *{texto}* ya existe en {cat_label}.\n\nUsa /admin.",
+                parse_mode="Markdown")
+        return True
+
+    if estado == "sab_esp_nuevo_nombre":
+        sabor_actual = context.user_data.pop("_sab_actual", "")
+        if len(texto) < 2:
+            context.user_data["_sab_actual"] = sabor_actual
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar_", parse_mode="Markdown")
+            return True
+        cat_label = _label_cat_sabor(param)
+        exito = actualizar_sabor_nombre(param, sabor_actual, texto, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        if exito:
+            log_accion(tid, "sabor_renombrado", {"categoria": param, "anterior": sabor_actual, "nuevo": texto})
+            await update.message.reply_text(
+                f"Sabor renombrado en {cat_label}:\n_{sabor_actual}_ → *{texto}*\n\nUsa /admin.",
+                parse_mode="Markdown")
+        else:
+            await update.message.reply_text(
+                f"No se pudo renombrar. *{texto}* ya existe o el sabor original no se encontro.\nUsa /admin.",
+                parse_mode="Markdown")
+        return True
+
+    # ── HORARIO ────────────────────────────────────────────────────────────
+    if estado == "esperando_horario":
+        import re as _re
+        partes = texto.replace(" ", "").split("-")
+        if len(partes) != 2 or not all(_re.match(r"^\d{1,2}:\d{2}$", p) for p in partes):
+            await update.message.reply_text("Formato incorrecto. Ejemplo: `14:00-22:00`\n_/cancelar_", parse_mode="Markdown")
+            return True
+        apertura, cierre = partes
+        exito = actualizar_horario(param, apertura, cierre, tid)
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        if exito:
+            log_accion(tid, "horario_actualizado", {"dia": param})
+            await update.message.reply_text(
+                f"Horario actualizado:\n*{DIAS_SEMANA.get(param, param)}*: {apertura} - {cierre}\n\nUsa /admin.",
+                parse_mode="Markdown")
         else:
             await update.message.reply_text("No se pudo actualizar. Usa /admin.")
+        return True
+
+    # ── REPARTIDOR NUEVO ───────────────────────────────────────────────────
+    if estado == "deliv_esperando_id":
+        if not texto.isdigit():
+            await update.message.reply_text("Solo numeros (ej: 123456789)\n_/cancelar_", parse_mode="Markdown")
+            return True
+        context.user_data["admin_estado"] = "deliv_esperando_nombre"
+        context.user_data["admin_param"]  = texto
+        await update.message.reply_text(f"ID: `{texto}`\n\nNombre completo del repartidor:", parse_mode="Markdown")
+        return True
+
+    if estado == "deliv_esperando_nombre":
+        if len(texto) < 2:
+            await update.message.reply_text("Nombre muy corto.\n_/cancelar_", parse_mode="Markdown")
+            return True
+        context.user_data["admin_estado"]  = "deliv_esperando_vehiculo"
+        context.user_data["_deliv_id"]     = param
+        context.user_data["_deliv_nombre"] = texto
+        await update.message.reply_text(f"Nombre: *{texto}*\n\nTipo de vehiculo (ej: Moto, Auto):", parse_mode="Markdown")
+        return True
+
+    if estado == "deliv_esperando_vehiculo":
+        context.user_data["admin_estado"]    = "deliv_esperando_placa"
+        context.user_data["_deliv_vehiculo"] = texto
+        await update.message.reply_text(f"Vehiculo: *{texto}*\n\nPlaca (o 'ninguna'):", parse_mode="Markdown")
+        return True
+
+    if estado == "deliv_esperando_placa":
+        tid_d    = context.user_data.pop("_deliv_id",      param)
+        nombre_d = context.user_data.pop("_deliv_nombre",  "")
+        vehiculo = context.user_data.pop("_deliv_vehiculo","")
+        placa    = None if texto.lower() == "ninguna" else texto
+        context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
+        exito = registrar_repartidor(tid_d, nombre_d, vehiculo, placa)
+        if exito:
+            log_accion(tid, "repartidor_registrado", {"target": tid_d, "nombre": nombre_d})
+            await update.message.reply_text(
+                f"*Repartidor registrado*\nID: `{tid_d}`\nNombre: {nombre_d}\nVehiculo: {vehiculo}\nPlaca: {placa or 'No registrada'}\n\nUsa /admin.",
+                parse_mode="Markdown")
+        else:
+            await update.message.reply_text("Error al registrar. Usa /admin.")
         return True
 
     return False
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 # SECCIÓN: USUARIOS
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 
-async def _pantalla_usuarios(query, telegram_id: str):
-    await _responder(
-        query,
-        "*GESTION DE USUARIOS*\n"
-        "Que deseas hacer?",
+async def _pant_usuarios(query, tid):
+    conn = get_connection()
+    c    = conn.cursor()
+    c.execute("SELECT COUNT(*) as t FROM usuarios")
+    total = c.fetchone()["t"]
+    c.execute("SELECT COUNT(*) as t FROM usuarios WHERE activo=1")
+    activos = c.fetchone()["t"]
+    conn.close()
+    await _resp(query,
+        f"*GESTION DE USUARIOS*\n━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Registrados: *{total}*  |  Activos: *{activos}*\n\nQue deseas hacer?",
         _kbd([
-            [_btn("Ver lista de usuarios",    f"{PFX}usr_list|0")],
-            [_btn("Registrar nuevo usuario",  f"{PFX}usr_nuevo|")],
-            [_btn_volver("main")],
-        ])
-    )
+            [_btn("➕ Ingresar usuario",      f"{PFX}usr_ingr|")],
+            [_btn("✏️ Ver y Actualizar",       f"{PFX}usr_ver|")],
+            [_btn("🔴 Inactivar / Reactivar",  f"{PFX}usr_inact|")],
+            [_btn_v("main")],
+        ]))
 
-
-async def _listar_usuarios(query, telegram_id: str, pagina: int = 0):
-    POR_PAGINA = 8
-    conn   = get_connection()
-    c      = conn.cursor()
-    c.execute("SELECT COUNT(*) as total FROM usuarios")
-    total  = c.fetchone()["total"]
-    offset = pagina * POR_PAGINA
-    c.execute(
-        "SELECT telegram_id, nombre, rol, activo FROM usuarios "
-        "ORDER BY fecha_registro DESC LIMIT ? OFFSET ?",
-        (POR_PAGINA, offset)
-    )
+async def _list_usuarios(query, tid, pagina=0):
+    N = 8
+    conn = get_connection()
+    c    = conn.cursor()
+    c.execute("SELECT COUNT(*) as t FROM usuarios"); total = c.fetchone()["t"]
+    off = pagina * N
+    c.execute("SELECT telegram_id, nombre, rol, activo FROM usuarios ORDER BY activo DESC, fecha_registro DESC LIMIT ? OFFSET ?", (N, off))
     usuarios = [dict(r) for r in c.fetchall()]
     conn.close()
-
     if not usuarios:
-        await _responder(query, "No hay usuarios registrados aun.",
-                         _kbd([[_btn_volver("usuarios")]]))
+        await _resp(query, "No hay usuarios.", _kbd([[_btn_v("usuarios")]]))
         return
-
-    total_pags = -(-total // POR_PAGINA)
-    texto = f"*USUARIOS* (pagina {pagina + 1} de {total_pags}) — Total: {total}\n"
+    pags = -(-total // N)
+    texto = f"*USUARIOS* — Pag {pagina+1}/{pags}  Total: {total}\nOK = activo  |  XX = inactivo\n"
     filas = []
     for u in usuarios:
-        icono  = "OK" if u["activo"] else "XX"
-        rol    = ETIQUETAS_ROL.get(u["rol"], u["rol"])
-        nombre = (u["nombre"] or "Sin nombre")[:15]
-        filas.append([_btn(
-            f"[{icono}] {nombre} - {rol}",
-            f"{PFX}usr_det|{u['telegram_id']}"
-        )])
+        ic  = "OK" if u["activo"] else "XX"
+        rol = ETIQUETAS_ROL.get(u["rol"], u["rol"])
+        filas.append([_btn(f"[{ic}] {(u['nombre'] or 'Sin nombre')[:15]} — {rol}", f"{PFX}usr_det|{u['telegram_id']}")])
     nav = []
-    if pagina > 0:
-        nav.append(_btn("<< Anterior", f"{PFX}usr_list|{pagina - 1}"))
-    if offset + POR_PAGINA < total:
-        nav.append(_btn("Siguiente >>", f"{PFX}usr_list|{pagina + 1}"))
-    if nav:
-        filas.append(nav)
-    filas.append([_btn_volver("usuarios")])
-    await _responder(query, texto, _kbd(filas))
+    if pagina > 0:           nav.append(_btn("<< Anterior", f"{PFX}usr_list|{pagina-1}"))
+    if off + N < total:      nav.append(_btn("Siguiente >>", f"{PFX}usr_list|{pagina+1}"))
+    if nav: filas.append(nav)
+    filas.append([_btn_v("usuarios")])
+    await _resp(query, texto, _kbd(filas))
 
-
-async def _detalle_usuario(query, telegram_id: str, target_id: str):
+async def _list_usuarios_inact(query, tid):
     conn = get_connection()
     c    = conn.cursor()
-    c.execute("SELECT * FROM usuarios WHERE telegram_id = ?", (target_id,))
+    c.execute("SELECT telegram_id, nombre, rol, activo FROM usuarios WHERE rol != ? ORDER BY activo DESC, nombre", (ROL_CLIENTE,))
+    usuarios = [dict(r) for r in c.fetchall()]
+    conn.close()
+    if not usuarios:
+        await _resp(query, "No hay empleados/delivery/admins registrados.", _kbd([[_btn_v("usuarios")]]))
+        return
+    filas = []
+    for u in usuarios:
+        ic  = "🟢" if u["activo"] else "🔴"
+        rol = ETIQUETAS_ROL.get(u["rol"], u["rol"])
+        filas.append([_btn(f"{ic} {(u['nombre'] or 'Sin nombre')[:18]} — {rol}", f"{PFX}usr_itog|{u['telegram_id']}")])
+    filas.append([_btn_v("usuarios")])
+    await _resp(query,
+        "*INACTIVAR / REACTIVAR*\n🟢 = activo  |  🔴 = inactivo\nToca para cambiar:\n_(Clientes se gestionan automaticamente)_",
+        _kbd(filas))
+
+async def _toggle_usuario_rapido(query, tid, target_id):
+    conn = get_connection()
+    c    = conn.cursor()
+    c.execute("SELECT nombre, activo FROM usuarios WHERE telegram_id=?", (target_id,))
     u = c.fetchone()
-    c.execute("SELECT COUNT(*) as t FROM pedidos WHERE telegram_cliente = ?", (target_id,))
-    total_pedidos = c.fetchone()["t"]
-    conn.close()
+    if not u: conn.close(); await query.answer("No encontrado.", show_alert=True); return
+    nuevo = 0 if u["activo"] else 1
+    conn.execute("UPDATE usuarios SET activo=? WHERE telegram_id=?", (nuevo, target_id))
+    conn.commit(); conn.close()
+    log_accion(tid, "usuario_activado" if nuevo else "usuario_inactivado", {"target": target_id})
+    await query.answer(f"{u['nombre'] or target_id} → {'ACTIVADO' if nuevo else 'INACTIVADO'}", show_alert=True)
+    await _list_usuarios_inact(query, tid)
 
+async def _det_usuario(query, tid, target_id):
+    conn = get_connection()
+    c    = conn.cursor()
+    c.execute("SELECT * FROM usuarios WHERE telegram_id=?", (target_id,))
+    u = c.fetchone()
+    c.execute("SELECT COUNT(*) as t FROM pedidos WHERE telegram_cliente=?", (target_id,))
+    pedidos = c.fetchone()["t"]
+    conn.close()
     if not u:
-        await _responder(query, "Usuario no encontrado.",
-                         _kbd([[_btn_volver("usr_list|0")]]))
-        return
-
-    u          = dict(u)
-    estado_txt = "Activo" if u["activo"] else "Suspendido"
-    rol_txt    = ETIQUETAS_ROL.get(u["rol"], u["rol"])
-    fecha_reg  = (u.get("fecha_registro") or "")[:10]
-    direccion  = (u.get("direccion") or "No registrada")[:50]
-
+        await _resp(query, "Usuario no encontrado.", _kbd([[_btn_v("usr_list|0")]])); return
+    u = dict(u)
     texto = (
-        f"*USUARIO*\n"
-        f"ID: `{u['telegram_id']}`\n"
-        f"Nombre: {u['nombre'] or 'Sin nombre'}\n"
-        f"Rol: {rol_txt}\n"
-        f"Estado: {estado_txt}\n"
-        f"Registro: {fecha_reg}\n"
-        f"Pedidos: {total_pedidos}\n"
-        f"Direccion: {direccion}"
-    )
-
-    toggle_lbl = "Suspender" if u["activo"] else "Reactivar"
-    toggle_val = "0" if u["activo"] else "1"
+        f"*USUARIO*\n━━━━━━━━━━━━━━━━━━━━━\n"
+        f"ID: `{u['telegram_id']}`\nNombre: *{u['nombre'] or 'Sin nombre'}*\n"
+        f"Rol: {ETIQUETAS_ROL.get(u['rol'], u['rol'])}\n"
+        f"Estado: {'🟢 Activo' if u['activo'] else '🔴 Inactivo'}\n"
+        f"Telefono: {u.get('telefono') or 'No registrado'}\n"
+        f"Direccion: _{(u.get('direccion') or 'No registrada')[:50]}_\n"
+        f"Registro: {(u.get('fecha_registro') or '')[:10]}\nPedidos: {pedidos}")
+    tog_lbl = "🔴 Inactivar" if u["activo"] else "🟢 Reactivar"
+    tog_val = "0" if u["activo"] else "1"
     filas = [
-        [_btn("Cambiar rol",   f"{PFX}usr_rol|{target_id}"),
-         _btn("Editar nombre", f"{PFX}usr_edit|{target_id}|nombre")],
-        [_btn(toggle_lbl,      f"{PFX}usr_toggle|{target_id}|{toggle_val}")],
-        [_btn_volver("usr_list|0")],
+        [_btn("✏️ Nombre",   f"{PFX}usr_edit|{target_id}|n"),
+         _btn("📞 Telefono", f"{PFX}usr_edit|{target_id}|t")],
+        [_btn("📍 Direccion",f"{PFX}usr_edit|{target_id}|d"),
+         _btn("🔑 Rol",      f"{PFX}usr_rol|{target_id}")],
+        [_btn(tog_lbl,       f"{PFX}usr_toggle|{target_id}|{tog_val}")],
+        [_btn_v("usr_list|0")],
     ]
-    await _responder(query, texto, _kbd(filas))
+    await _resp(query, texto, _kbd(filas))
 
-
-async def _iniciar_edicion_usuario(query, context, telegram_id: str,
-                                    target_id: str, campo: str):
+async def _ini_edit_usuario(query, context, tid, target_id, campo):
     conn = get_connection()
     c    = conn.cursor()
-    c.execute("SELECT nombre FROM usuarios WHERE telegram_id = ?", (target_id,))
-    u      = c.fetchone()
+    c.execute("SELECT nombre, telefono, direccion FROM usuarios WHERE telegram_id=?", (target_id,))
+    u = c.fetchone()
     conn.close()
-    nombre = u["nombre"] if u else target_id
-
-    if campo == "nombre":
-        context.user_data["admin_estado"] = "esperando_nuevo_nombre_usuario"
+    nombre = (u["nombre"] if u else target_id) or target_id
+    if campo == "n":
+        context.user_data["admin_estado"] = "usr_edit_nombre"
         context.user_data["admin_param"]  = target_id
-        await _responder(
-            query,
-            f"*Editar nombre de {nombre}*\n\n"
-            f"Escribe el nuevo nombre:\n\n"
-            f"_Escribe /cancelar para salir._"
-        )
+        actual = (u["nombre"] if u else "") or "Sin nombre"
+        await _resp(query, f"*Editar nombre de {nombre}*\nActual: _{actual}_\n\nEscribe el nuevo nombre:\n\n_/cancelar_")
+    elif campo == "t":
+        context.user_data["admin_estado"] = "usr_edit_tel"
+        context.user_data["admin_param"]  = target_id
+        actual = (u["telefono"] if u else "") or "No registrado"
+        await _resp(query, f"*Editar telefono de {nombre}*\nActual: _{actual}_\n\nEscribe el nuevo telefono _(o 'ninguno')_:\n\n_/cancelar_")
+    elif campo == "d":
+        context.user_data["admin_estado"] = "usr_edit_dir"
+        context.user_data["admin_param"]  = target_id
+        actual = (u["direccion"] if u else "") or "No registrada"
+        await _resp(query, f"*Editar direccion de {nombre}*\nActual: _{actual}_\n\nEscribe la nueva direccion _(o 'ninguna')_:\n\n_/cancelar_")
+    else:
+        await query.answer("Campo no reconocido.", show_alert=True)
 
-
-async def _crear_usuario(query, telegram_id: str, target_id: str,
-                          rol: str, nombre: str = "Nuevo Usuario"):
+async def _crear_usuario(query, context, tid, target_id, rol):
     if rol not in {ROL_CLIENTE, ROL_EMPLEADO, ROL_DELIVERY, ROL_ADMIN_NEGOCIO}:
-        await query.answer("Rol no valido.", show_alert=True)
-        return
+        await query.answer("Rol no valido.", show_alert=True); return
+    nombre    = context.user_data.pop("_nu_nombre", "Nuevo Usuario")
+    direccion = context.user_data.pop("_nu_dir",    None)
+    telefono  = context.user_data.pop("_nu_tel",    None)
+    context.user_data.pop("_nu_tid", None)
     conn = get_connection()
     c    = conn.cursor()
-    c.execute("SELECT id FROM usuarios WHERE telegram_id = ?", (target_id,))
+    c.execute("SELECT id FROM usuarios WHERE telegram_id=?", (target_id,))
     existe = c.fetchone()
     if existe:
-        conn.execute("UPDATE usuarios SET rol = ? WHERE telegram_id = ?", (rol, target_id))
-        msg = f"El usuario ya existia. Rol actualizado a *{ETIQUETAS_ROL.get(rol, rol)}*."
+        conn.execute("UPDATE usuarios SET nombre=?, rol=?, direccion=?, telefono=? WHERE telegram_id=?",
+                     (nombre, rol, direccion, telefono, target_id))
+        msg = f"*Usuario actualizado*\nID: `{target_id}`\nNombre: {nombre}\nRol: {ETIQUETAS_ROL.get(rol, rol)}\n_(Ya existia — datos actualizados)_"
     else:
-        conn.execute(
-            "INSERT INTO usuarios (telegram_id, nombre, rol) VALUES (?, ?, ?)",
-            (target_id, nombre, rol)
-        )
-        msg = (
-            f"*Usuario registrado*\n"
-            f"ID: `{target_id}`\n"
-            f"Nombre: {nombre}\n"
-            f"Rol: {ETIQUETAS_ROL.get(rol, rol)}\n\n"
-            f"El nombre se actualizara cuando el usuario use el bot por primera vez."
-        )
-    conn.commit()
-    conn.close()
-    log_accion(telegram_id, "usuario_creado", {"target": target_id, "rol": rol})
-    await _responder(query, msg, _kbd([[_btn_volver("usuarios")]]))
+        conn.execute("INSERT INTO usuarios (telegram_id, nombre, rol, direccion, telefono) VALUES (?,?,?,?,?)",
+                     (target_id, nombre, rol, direccion, telefono))
+        msg = (f"*Usuario registrado*\nID: `{target_id}`\nNombre: *{nombre}*\n"
+               f"Rol: *{ETIQUETAS_ROL.get(rol, rol)}*\n"
+               f"Telefono: {telefono or 'No registrado'}\nDireccion: {direccion or 'No registrada'}")
+    conn.commit(); conn.close()
+    log_accion(tid, "usuario_creado", {"target": target_id, "rol": rol})
+    await _resp(query, msg, _kbd([[_btn_v("usuarios")]]))
 
-
-async def _seleccionar_rol(query, telegram_id: str, target_id: str):
+async def _sel_rol(query, tid, target_id):
     conn = get_connection()
     c    = conn.cursor()
-    c.execute("SELECT nombre, rol FROM usuarios WHERE telegram_id = ?", (target_id,))
-    u      = c.fetchone()
-    conn.close()
+    c.execute("SELECT nombre FROM usuarios WHERE telegram_id=?", (target_id,))
+    u = c.fetchone(); conn.close()
     nombre = (u["nombre"] or target_id) if u else target_id
     roles  = [ROL_CLIENTE, ROL_EMPLEADO, ROL_DELIVERY, ROL_ADMIN_NEGOCIO]
     filas  = [[_btn(ETIQUETAS_ROL[r], f"{PFX}usr_setrole|{target_id}|{r}")] for r in roles]
-    filas.append([_btn_volver(f"usr_det|{target_id}")])
-    await _responder(query,
-                     f"*Cambiar rol de {nombre}*\nA que rol deseas asignarlo?",
-                     _kbd(filas))
+    filas.append([_btn_v(f"usr_det|{target_id}")])
+    await _resp(query, f"*Cambiar rol de {nombre}*\nA que rol deseas asignarlo?", _kbd(filas))
 
-
-async def _aplicar_rol(query, telegram_id: str, target_id: str, nuevo_rol: str):
+async def _aplicar_rol(query, tid, target_id, nuevo_rol):
     if nuevo_rol not in {ROL_CLIENTE, ROL_EMPLEADO, ROL_DELIVERY, ROL_ADMIN_NEGOCIO}:
-        await query.answer("Rol no valido.", show_alert=True)
-        return
+        await query.answer("Rol no valido.", show_alert=True); return
     conn = get_connection()
     c    = conn.cursor()
-    c.execute("SELECT nombre, rol FROM usuarios WHERE telegram_id = ?", (target_id,))
+    c.execute("SELECT nombre, rol FROM usuarios WHERE telegram_id=?", (target_id,))
     u = c.fetchone()
-    if not u:
-        conn.close()
-        await query.answer("Usuario no encontrado.", show_alert=True)
-        return
-    rol_anterior = u["rol"]
-    nombre       = u["nombre"] or target_id
-    conn.execute("UPDATE usuarios SET rol = ? WHERE telegram_id = ?", (nuevo_rol, target_id))
-    conn.commit()
-    conn.close()
-    log_accion(telegram_id, "rol_cambiado",
-               {"target": target_id, "anterior": rol_anterior, "nuevo": nuevo_rol})
-    await _responder(
-        query,
-        f"Rol actualizado:\n"
-        f"*{nombre}*\n"
-        f"Anterior: {ETIQUETAS_ROL.get(rol_anterior, rol_anterior)}\n"
+    if not u: conn.close(); await query.answer("No encontrado.", show_alert=True); return
+    conn.execute("UPDATE usuarios SET rol=? WHERE telegram_id=?", (nuevo_rol, target_id))
+    conn.commit(); conn.close()
+    log_accion(tid, "rol_cambiado", {"target": target_id, "anterior": u["rol"], "nuevo": nuevo_rol})
+    await _resp(query,
+        f"Rol actualizado:\n*{u['nombre'] or target_id}*\n"
+        f"Anterior: {ETIQUETAS_ROL.get(u['rol'], u['rol'])}\n"
         f"Nuevo: *{ETIQUETAS_ROL.get(nuevo_rol, nuevo_rol)}*",
-        _kbd([[_btn_volver("usuarios")]])
-    )
+        _kbd([[_btn_v("usuarios")]]))
 
-
-async def _toggle_usuario(query, telegram_id: str, target_id: str, activo: bool):
+async def _toggle_usuario(query, tid, target_id, activo):
     conn = get_connection()
     c    = conn.cursor()
-    c.execute("SELECT nombre FROM usuarios WHERE telegram_id = ?", (target_id,))
+    c.execute("SELECT nombre FROM usuarios WHERE telegram_id=?", (target_id,))
     u = c.fetchone()
-    if not u:
-        conn.close()
-        await query.answer("Usuario no encontrado.", show_alert=True)
-        return
+    if not u: conn.close(); await query.answer("No encontrado.", show_alert=True); return
     nombre = u["nombre"] or target_id
-    conn.execute("UPDATE usuarios SET activo = ? WHERE telegram_id = ?",
-                 (1 if activo else 0, target_id))
-    conn.commit()
-    conn.close()
-    log_accion(telegram_id, "usuario_activado" if activo else "usuario_suspendido",
-               {"target": target_id})
-    estado_txt = "reactivado" if activo else "suspendido"
-    await _responder(
-        query,
-        f"Usuario *{nombre}* ha sido {estado_txt}.\n"
-        f"_(El historial y conversaciones se conservan.)_",
-        _kbd([[_btn_volver("usuarios")]])
-    )
+    conn.execute("UPDATE usuarios SET activo=? WHERE telegram_id=?", (1 if activo else 0, target_id))
+    conn.commit(); conn.close()
+    log_accion(tid, "usuario_activado" if activo else "usuario_inactivado", {"target": target_id})
+    await _resp(query,
+        f"Usuario *{nombre}* {'reactivado' if activo else 'inactivado'}.\n_(El historial se conserva.)_",
+        _kbd([[_btn_v("usuarios")]]))
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 # SECCIÓN: PRODUCTOS
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 
-async def _pantalla_productos(query, telegram_id: str):
+async def _pant_productos(query, tid):
+    productos = get_productos_config(solo_activos=False)
+    total    = len(productos)
+    activos  = sum(1 for p in productos if p.get("activo"))
+    await _resp(query,
+        f"*GESTION DE PRODUCTOS*\n━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Total: *{total}*  |  Activos: *{activos}*  |  Inactivos: *{total-activos}*\n\nQue deseas hacer?",
+        _kbd([
+            [_btn("➕ Ingresar producto",      f"{PFX}prod_ingr|")],
+            [_btn("✏️ Ver y Actualizar",        f"{PFX}prod_ver|")],
+            [_btn("🔴 Activar / Inactivar",     f"{PFX}prod_inact|")],
+            [_btn("🍓 Gestionar Sabores",       f"{PFX}sab_cats|")],
+            [_btn_v("main")],
+        ]))
+
+async def _pant_prod_ver(query, tid):
     productos = get_productos_config(solo_activos=False)
     if not productos:
-        await _responder(
-            query,
-            "*GESTION DE PRODUCTOS*\n"
-            "No hay productos en la base de datos.\n"
-            "Sincroniza el menu desde menu.json para comenzar.",
-            _kbd([
-                [_btn("Sincronizar desde menu.json", f"{PFX}prod_sync|")],
-                [_btn_volver("main")]
-            ])
-        )
-        return
+        await _resp(query, "No hay productos registrados.",
+                    _kbd([[_btn_v("productos")]])); return
     filas = []
-    for cat_id, cat_nombre in CATEGORIAS_ORDEN:
-        if any(p["categoria"] == cat_id for p in productos):
-            filas.append([_btn(cat_nombre, f"{PFX}prod_cat|{cat_id}")])
-    filas.append([_btn("Sincronizar menu.json", f"{PFX}prod_sync|")])
-    filas.append([_btn_volver("main")])
-    await _responder(query,
-                     "*GESTION DE PRODUCTOS*\nElige una categoria:",
-                     _kbd(filas))
+    for grupo_id, grupo_n in GRUPOS_MENU_ORDEN:
+        prods = [p for p in productos if (p.get("grupo") or p.get("categoria")) == grupo_id]
+        if prods:
+            act = sum(1 for p in prods if p.get("activo"))
+            filas.append([_btn(f"{grupo_n} ({act}/{len(prods)})", f"{PFX}prod_cat|{grupo_id}")])
+    filas.append([_btn_v("productos")])
+    await _resp(query, "*VER Y ACTUALIZAR PRODUCTOS*\nElige una seccion:", _kbd(filas))
 
-
-async def _listar_productos_cat(query, telegram_id: str, categoria: str):
-    productos  = get_productos_config(solo_activos=False)
-    cat_prods  = [p for p in productos if p["categoria"] == categoria]
-    cat_nombre = dict(CATEGORIAS_ORDEN).get(categoria, categoria)
-    if not cat_prods:
-        await _responder(query, f"No hay productos en {cat_nombre}.",
-                         _kbd([[_btn_volver("productos")]]))
-        return
+async def _pant_prod_inact(query, tid):
+    productos = get_productos_config(solo_activos=False)
+    if not productos:
+        await _resp(query, "No hay productos.", _kbd([[_btn_v("productos")]])); return
     filas = []
-    for p in cat_prods:
-        estado = "OK" if p["activo"] else "XX"
-        filas.append([_btn(
-            f"[{estado}] {p['nombre'][:22]} - ${p['precio']:.2f}",
-            f"{PFX}prod_det|{p['codigo']}"
-        )])
-    filas.append([_btn_volver("productos")])
-    await _responder(query,
-                     f"*{cat_nombre}*\nToca un producto para editar:",
-                     _kbd(filas))
+    for grupo_id, _ in GRUPOS_MENU_ORDEN:
+        for p in [x for x in productos if (x.get("grupo") or x.get("categoria")) == grupo_id]:
+            ic = "🟢" if p.get("activo") else "🔴"
+            filas.append([_btn(f"{ic} {p['nombre'][:22]} ${p['precio']:.2f}", f"{PFX}prod_ptog|{p['codigo']}")])
+    filas.append([_btn_v("productos")])
+    await _resp(query, "*ACTIVAR / INACTIVAR PRODUCTOS*\n🟢 disponible  |  🔴 inactivo\nToca para cambiar:", _kbd(filas))
 
-
-async def _detalle_producto(query, telegram_id: str, codigo: str):
+async def _toggle_prod_rapido(query, tid, codigo):
     p = get_producto_config(codigo)
-    if not p:
-        await _responder(query, "Producto no encontrado.",
-                         _kbd([[_btn_volver("productos")]]))
-        return
-    cat_nombre  = dict(CATEGORIAS_ORDEN).get(p["categoria"], p["categoria"])
-    estado_txt  = "Activo" if p["activo"] else "Inactivo"
-    modificado  = (p.get("fecha_modificacion") or "")[:10] or "Sin cambios"
-    descripcion = (p.get("descripcion") or "Sin descripcion")[:80]
-    texto = (
-        f"*{p['nombre']}*\n"
-        f"Categoria: {cat_nombre}\n"
-        f"Precio: *${p['precio']:.2f}*\n"
-        f"Estado: {estado_txt}\n"
-        f"Descripcion: _{descripcion}_\n"
-        f"Ultima modificacion: {modificado}"
-    )
-    toggle_lbl = "Desactivar" if p["activo"] else "Activar"
-    filas = [
-        [_btn("Cambiar precio",    f"{PFX}prod_precio|{codigo}"),
-         _btn("Editar descripcion",f"{PFX}prod_desc|{codigo}")],
-        [_btn(toggle_lbl,          f"{PFX}prod_toggle|{codigo}")],
-        [_btn_volver(f"prod_cat|{p['categoria']}")],
-    ]
-    await _responder(query, texto, _kbd(filas))
-
-
-async def _toggle_producto(query, telegram_id: str, codigo: str):
-    p = get_producto_config(codigo)
-    if not p:
-        await query.answer("Producto no encontrado.", show_alert=True)
-        return
+    if not p: await query.answer("No encontrado.", show_alert=True); return
     nuevo = not bool(p["activo"])
-    activar_desactivar_producto(codigo, nuevo, telegram_id)
-    log_accion(telegram_id, "producto_toggle", {"codigo": codigo, "activo": nuevo})
-    await _responder(
-        query,
-        f"Producto *{p['nombre']}* {'activado' if nuevo else 'desactivado'}.",
-        _kbd([[_btn_volver(f"prod_cat|{p['categoria']}")]])
-    )
+    activar_desactivar_producto(codigo, nuevo, tid)
+    log_accion(tid, "producto_toggle", {"codigo": codigo, "activo": nuevo})
+    await query.answer(f"{p['nombre']} → {'ACTIVADO' if nuevo else 'INACTIVADO'}", show_alert=True)
+    await _pant_prod_inact(query, tid)
+
+async def _list_prod_cat(query, tid, grupo):
+    productos = [p for p in get_productos_config(solo_activos=False)
+                 if (p.get("grupo") or p.get("categoria")) == grupo]
+    grupo_n   = next((n for g, n in GRUPOS_MENU_ORDEN if g == grupo), grupo)
+    if not productos:
+        await _resp(query, f"No hay productos en {grupo_n}.", _kbd([[_btn_v("prod_ver")]])); return
+    filas = [[_btn(f"{'🟢' if p['activo'] else '🔴'} {p['nombre'][:22]} — ${p['precio']:.2f}", f"{PFX}prod_det|{p['codigo']}")]
+             for p in productos]
+    filas.append([_btn_v("prod_ver")])
+    await _resp(query, f"*{grupo_n}*\nToca un producto para editar:", _kbd(filas))
+
+async def _det_producto(query, tid, codigo):
+    p = get_producto_config(codigo)
+    if not p:
+        await _resp(query, "No encontrado.", _kbd([[_btn_v("productos")]])); return
+    grupo    = p.get("grupo") or p.get("categoria", "")
+    grupo_n  = next((n for g, n in GRUPOS_MENU_ORDEN if g == grupo), grupo)
+    costo    = p.get("costo_produccion") or 0
+    tiempo   = p.get("tiempo_preparacion") or 0
+    imagen   = p.get("imagen_path") or "Sin imagen"
+    margen   = f"  |  Margen: {(p['precio']-costo)/p['precio']*100:.0f}%" if costo > 0 else ""
+    texto = (
+        f"*{p['nombre']}*\n━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Seccion: {grupo_n}\nPrecio: *${p['precio']:.2f}*\n"
+        f"Costo: ${costo:.2f}{margen}\nTiempo prep.: {tiempo} min\n"
+        f"Estado: {'🟢 Activo' if p['activo'] else '🔴 Inactivo'}\n"
+        f"Imagen: `{imagen}`\n"
+        f"Caracteristicas: _{(p.get('descripcion') or 'Sin descripcion')[:80]}_\n"
+        f"Ultima mod.: {(p.get('fecha_modificacion') or '')[:10] or 'Sin cambios'}")
+    tog = "🔴 Desactivar" if p["activo"] else "🟢 Activar"
+    filas = [
+        [_btn("✏️ Nombre",          f"{PFX}prod_edit|{codigo}|n"),
+         _btn("💲 Precio",          f"{PFX}prod_precio|{codigo}")],
+        [_btn("📝 Caracteristicas", f"{PFX}prod_desc|{codigo}"),
+         _btn("💰 Costo",           f"{PFX}prod_edit|{codigo}|c")],
+        [_btn("⏱ Tiempo",          f"{PFX}prod_edit|{codigo}|t"),
+         _btn("🖼 Imagen",          f"{PFX}prod_edit|{codigo}|i")],
+        [_btn(tog,                   f"{PFX}prod_toggle|{codigo}")],
+        [_btn_v(f"prod_cat|{grupo}")],
+    ]
+    await _resp(query, texto, _kbd(filas))
+
+async def _ini_edit_prod(query, context, tid, codigo, campo):
+    p = get_producto_config(codigo)
+    if not p: await query.answer("No encontrado.", show_alert=True); return
+    if campo == "n":
+        context.user_data["admin_estado"] = "prod_edit_nombre"
+        context.user_data["admin_param"]  = codigo
+        await _resp(query, f"*Editar nombre*\nActual: _{p['nombre']}_\n\nEscribe el nuevo nombre:\n\n_/cancelar_")
+    elif campo == "c":
+        context.user_data["admin_estado"] = "prod_edit_costo"
+        context.user_data["admin_param"]  = codigo
+        await _resp(query, f"*Editar costo: {p['nombre']}*\nActual: *${p.get('costo_produccion') or 0:.2f}*\n\nEscribe el nuevo costo (ej: 1.20):\n\n_/cancelar_")
+    elif campo == "t":
+        context.user_data["admin_estado"] = "prod_edit_tiempo"
+        context.user_data["admin_param"]  = codigo
+        await _resp(query, f"*Editar tiempo: {p['nombre']}*\nActual: *{p.get('tiempo_preparacion') or 0} min*\n\nEscribe el nuevo tiempo en minutos:\n\n_/cancelar_")
+    elif campo == "i":
+        context.user_data["admin_estado"] = "prod_edit_imagen"
+        context.user_data["admin_param"]  = codigo
+        await _resp(query, f"*Editar imagen: {p['nombre']}*\nActual: `{p.get('imagen_path') or 'Sin imagen'}`\n\nEscribe el nombre del archivo (ej: granizado_coco.jpg)\nCarpeta: media/menu_images/\n\n_(o 'ninguna' para eliminar)_\n\n_/cancelar_")
+    else:
+        await query.answer("Campo no reconocido.", show_alert=True)
+
+async def _toggle_prod(query, tid, codigo):
+    p = get_producto_config(codigo)
+    if not p: await query.answer("No encontrado.", show_alert=True); return
+    nuevo = not bool(p["activo"])
+    activar_desactivar_producto(codigo, nuevo, tid)
+    log_accion(tid, "producto_toggle", {"codigo": codigo, "activo": nuevo})
+    await _resp(query, f"Producto *{p['nombre']}* {'activado' if nuevo else 'desactivado'}.",
+                _kbd([[_btn_v(f"prod_cat|{p.get('grupo') or p.get('categoria', '')}")]]))
+
+async def _guardar_prod_nuevo(query, context, tid):
+    nombre   = context.user_data.pop("_np_nombre",  "")
+    grupo    = context.user_data.pop("_np_grupo",   "")
+    categoria= context.user_data.pop("_np_cat",     GRUPO_A_CATEGORIA.get(grupo, grupo))
+    precio   = context.user_data.pop("_np_precio",  0.0)
+    desc     = context.user_data.pop("_np_desc",    "")
+    costo    = context.user_data.pop("_np_costo",   0.0)
+    tiempo   = context.user_data.pop("_np_tiempo",  0)
+    imagen   = context.user_data.pop("_np_imagen",  None)
+    activo   = context.user_data.pop("_np_activo",  True)
+    grupo_n  = next((n for g, n in GRUPOS_MENU_ORDEN if g == grupo), grupo)
+    codigo = insertar_producto_nuevo(nombre, categoria, precio, desc, costo, tiempo, imagen, activo, tid, grupo)
+    if codigo:
+        log_accion(tid, "producto_nuevo", {"codigo": codigo, "nombre": nombre})
+        await _resp(query,
+            f"*Producto registrado*\n━━━━━━━━━━━━━━━━━━━━━\n"
+            f"Nombre: *{nombre}*\nSeccion: {grupo_n}\nPrecio: *${precio:.2f}*\n"
+            f"Costo: ${costo:.2f}\nTiempo: {tiempo} min\n"
+            f"Estado: {'Disponible' if activo else 'No disponible'}\nCodigo: `{codigo}`",
+            _kbd([[_btn("✏️ Ver producto", f"{PFX}prod_det|{codigo}")],[_btn_v("productos")]]))
+    else:
+        await _resp(query, "No se pudo guardar el producto. Intenta de nuevo.", _kbd([[_btn_v("productos")]]))
 
 
-async def _sincronizar_menu(query, telegram_id: str):
-    insertados = sincronizar_productos_desde_menu()
-    log_accion(telegram_id, "menu_sincronizado", {"insertados": insertados})
-    msg = (f"Sincronizacion completada. Se agregaron *{insertados}* productos nuevos."
-           if insertados > 0
-           else "Todos los productos ya estaban en la BD. No se realizaron cambios.")
-    await _responder(query, msg, _kbd([[_btn_volver("productos")]]))
+# ══════════════════════════════════════════════════════════════════════════════
+# SECCIÓN: SABORES
+# Cada categoría (granizado, jugo, batido) tiene su lista independiente.
+# Inactivar un sabor lo oculta del menú al cliente; la IA lo sabe para
+# mencionarlo solo si preguntan, aclarando que no está disponible hoy.
+# ══════════════════════════════════════════════════════════════════════════════
+
+async def _pant_sab_cats(query, tid):
+    """Muestra las 3 categorías con sabores y el resumen activos/total."""
+    filas = []
+    for cat in ["granizado", "jugo", "batido"]:
+        todos   = get_sabores(cat, solo_activos=False)
+        total   = len(todos)
+        activos = sum(1 for s in todos if s["activo"])
+        filas.append([_btn(f"🍓 {_label_cat_sabor(cat)} ({activos}/{total} activos)", f"{PFX}sab_list|{cat}")])
+    filas.append([_btn_v("productos")])
+    await _resp(query, "*GESTION DE SABORES*\nElige la categoria:", _kbd(filas))
+
+async def _list_sabores(query, tid, categoria):
+    """
+    Lista todos los sabores de una categoría.
+    Cada fila tiene el nombre del sabor y dos acciones:
+      - Toca el nombre → renombrar
+      - Toca el icono  → activar/inactivar
+    """
+    sabores   = get_sabores(categoria, solo_activos=False)  # lista de dicts
+    cat_label = _label_cat_sabor(categoria)
+
+    if not sabores:
+        await _resp(query,
+            f"*{cat_label}*\nNo hay sabores registrados.",
+            _kbd([[_btn("➕ Agregar sabor", f"{PFX}sab_ingr|{categoria}")],
+                  [_btn_v("sab_cats")]])); return
+
+    filas = []
+    for s in sabores:
+        ic   = "🟢" if s["activo"] else "🔴"
+        key  = _sabor_key(s["sabor"])
+        tog_ic = "🔴" if s["activo"] else "🟢"   # botón muestra a dónde va
+        filas.append([
+            _btn(f"{ic} {s['sabor']}", f"{PFX}sab_ren|{categoria}|{key}"),
+            _btn(tog_ic,              f"{PFX}sab_tog|{categoria}|{key}"),
+        ])
+    filas.append([_btn("➕ Agregar sabor", f"{PFX}sab_ingr|{categoria}")])
+    filas.append([_btn_v("sab_cats")])
+    await _resp(query,
+        f"*SABORES — {cat_label}*\n"
+        f"🟢 disponible  |  🔴 inactivo\n"
+        f"[Nombre] = renombrar  |  [🟢/🔴] = activar/inactivar\n\n"
+        f"Total: {len(sabores)}",
+        _kbd(filas))
+
+async def _toggle_sabor_rapido(query, tid, categoria, sabor):
+    todos   = get_sabores(categoria, solo_activos=False)
+    actual  = next((s for s in todos if s["sabor"] == sabor), None)
+    if not actual:
+        await query.answer("Sabor no encontrado.", show_alert=True); return
+    nuevo = not bool(actual["activo"])
+    toggle_sabor(categoria, sabor, nuevo, tid)
+    log_accion(tid, "sabor_toggle", {"categoria": categoria, "sabor": sabor, "activo": nuevo})
+    await query.answer(f"{sabor} → {'ACTIVADO' if nuevo else 'INACTIVADO'}", show_alert=True)
+    await _list_sabores(query, tid, categoria)
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 # SECCIÓN: HORARIOS
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 
-async def _pantalla_horarios(query, telegram_id: str):
+async def _pant_horarios(query, tid):
     horarios = get_horarios()
-    filas    = []
-    for h in horarios:
-        dia_nombre = DIAS_SEMANA.get(h["dia"], h["dia"])
-        estado     = "OK" if h["activo"] else "XX"
-        filas.append([_btn(
-            f"[{estado}] {dia_nombre}: {h['hora_apertura']} - {h['hora_cierre']}",
-            f"{PFX}hora_edit|{h['dia']}"
-        )])
-    filas.append([_btn_volver("main")])
-    await _responder(query,
-                     "*HORARIOS DEL LOCAL*\nToca un dia para editarlo:",
-                     _kbd(filas))
+    filas    = [[_btn(f"{'✅' if h['activo'] else '❌'} {DIAS_SEMANA.get(h['dia'],h['dia'])}: {h['hora_apertura']} - {h['hora_cierre']}",
+                      f"{PFX}hora_edit|{h['dia']}")]
+                for h in horarios]
+    filas.append([_btn_v("main")])
+    await _resp(query, "*HORARIOS DEL LOCAL*\nToca un dia para editarlo:", _kbd(filas))
 
 
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 # SECCIÓN: PEDIDOS
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
 
-async def _pantalla_pedidos(query, telegram_id: str):
+async def _pant_pedidos(query, tid):
     conn = get_connection()
     c    = conn.cursor()
-    c.execute(
-        "SELECT numero_orden, telegram_cliente, total, tipo, estado, fecha_creacion "
-        "FROM pedidos WHERE estado NOT IN ('completado','cancelado','entregado') "
-        "ORDER BY fecha_creacion DESC LIMIT 15"
-    )
+    c.execute("SELECT numero_orden, telegram_cliente, total, tipo, estado, fecha_creacion FROM pedidos WHERE estado NOT IN ('completado','cancelado','entregado') ORDER BY fecha_creacion DESC LIMIT 15")
     pedidos = [dict(r) for r in c.fetchall()]
     conn.close()
     if not pedidos:
-        await _responder(query,
-                         "*PEDIDOS ACTIVOS*\nNo hay pedidos activos en este momento.",
-                         _kbd([[_btn_volver("main")]]))
-        return
-    filas = []
-    for p in pedidos:
-        tipo = p["tipo"] or ""
-        hora = (p["fecha_creacion"] or "")[11:16]
-        filas.append([_btn(
-            f"{tipo.upper()} | {p['numero_orden'][-8:]} | ${p['total']:.2f} | {hora}",
-            f"{PFX}ped_det|{p['numero_orden']}"
-        )])
-    filas.append([_btn_volver("main")])
-    await _responder(query,
-                     f"*PEDIDOS ACTIVOS* ({len(pedidos)})",
-                     _kbd(filas))
+        await _resp(query, "*PEDIDOS ACTIVOS*\nNo hay pedidos activos.", _kbd([[_btn_v("main")]])); return
+    filas = [[_btn(f"{(p['tipo'] or '').upper()} | {p['numero_orden'][-8:]} | ${p['total']:.2f} | {(p['fecha_creacion'] or '')[11:16]}",
+                   f"{PFX}ped_det|{p['numero_orden']}")]
+             for p in pedidos]
+    filas.append([_btn_v("main")])
+    await _resp(query, f"*PEDIDOS ACTIVOS* ({len(pedidos)})", _kbd(filas))
 
-
-async def _detalle_pedido(query, telegram_id: str, numero_orden: str):
+async def _det_pedido(query, tid, numero_orden):
     conn = get_connection()
     c    = conn.cursor()
-    c.execute("SELECT * FROM pedidos WHERE numero_orden = ?", (numero_orden,))
-    p = c.fetchone()
-    conn.close()
+    c.execute("SELECT * FROM pedidos WHERE numero_orden=?", (numero_orden,))
+    p = c.fetchone(); conn.close()
     if not p:
-        await _responder(query, "Pedido no encontrado.",
-                         _kbd([[_btn_volver("pedidos")]]))
-        return
+        await _resp(query, "Pedido no encontrado.", _kbd([[_btn_v("pedidos")]])); return
     p = dict(p)
-    try:
-        items = json.loads(p["items"]) if p["items"] else []
-    except Exception:
-        items = []
-    texto = (
-        f"*{p['numero_orden']}*\n"
-        f"Tipo: {(p['tipo'] or '').upper()}\n"
-        f"Estado: {p['estado']}\n"
-        f"Total: ${p['total']:.2f}\n"
-        f"Pago: {p.get('metodo_pago') or 'No definido'}\n"
-        f"Cliente: `{p['telegram_cliente']}`\n"
-        f"Creado: {(p['fecha_creacion'] or '')[:16]}\n"
-    )
+    try: items = json.loads(p["items"]) if p["items"] else []
+    except: items = []
+    texto = (f"*{p['numero_orden']}*\nTipo: {(p['tipo'] or '').upper()}\nEstado: {p['estado']}\n"
+             f"Total: ${p['total']:.2f}\nPago: {p.get('metodo_pago') or 'No definido'}\n"
+             f"Cliente: `{p['telegram_cliente']}`\nCreado: {(p['fecha_creacion'] or '')[:16]}\n")
     for item in items:
-        sub   = item.get("precio", 0) * item.get("cantidad", 1)
-        sabor = f" ({item['sabor']})" if item.get("sabor") else ""
-        texto += f"- {item.get('cantidad',1)}x {item.get('nombre','?')}{sabor} ${sub:.2f}\n"
-    await _responder(query, texto, _kbd([[_btn_volver("pedidos")]]))
+        sb = f" ({item['sabor']})" if item.get("sabor") else ""
+        texto += f"- {item.get('cantidad',1)}x {item.get('nombre','?')}{sb} ${item.get('precio',0)*item.get('cantidad',1):.2f}\n"
+    await _resp(query, texto, _kbd([[_btn_v("pedidos")]]))
 
 
-# ─────────────────────────────────────────────
-# SECCIÓN: REPORTES (stub)
-# ─────────────────────────────────────────────
+# ══════════════════════════════════════════════════════════════════════════════
+# SECCIÓN: REPORTES / SUGERENCIAS / DELIVERY / SISTEMA  (sin cambios funcionales)
+# ══════════════════════════════════════════════════════════════════════════════
 
-async def _pantalla_reportes(query, telegram_id: str):
-    await _responder(
-        query,
-        "*REPORTES*\n"
-        "Proximamente disponible.\n\n"
-        "Incluira:\n"
-        "- Ventas del dia / semana / mes\n"
-        "- Productos mas vendidos\n"
-        "- Calificaciones y evaluaciones\n"
-        "- KPIs de eficiencia\n"
-        "- Archivos exportables",
-        _kbd([[_btn_volver("main")]])
-    )
+async def _pant_reportes(query, tid):
+    try:
+        from modules.module_reports import _teclado_reportes
+        await _resp(query, "*REPORTES E INFORMES*\nElige el tipo:", _teclado_reportes())
+    except ImportError:
+        await _resp(query, "*REPORTES*\nModulo en construccion.", _kbd([[_btn_v("main")]]))
 
+async def _pant_sugerencias(query, tid):
+    conn = get_connection()
+    c    = conn.cursor()
+    c.execute("SELECT COUNT(*) as t FROM evaluaciones WHERE resena IS NOT NULL"); total = c.fetchone()["t"]
+    c.execute("SELECT AVG(puntuacion_producto) as pp, AVG(puntuacion_servicio) as ps FROM evaluaciones WHERE puntuacion_producto IS NOT NULL")
+    prom = c.fetchone(); conn.close()
+    pp = f"{prom['pp']:.1f}" if prom and prom["pp"] else "N/D"
+    ps = f"{prom['ps']:.1f}" if prom and prom["ps"] else "N/D"
+    await _resp(query,
+        f"*SUGERENCIAS Y EVALUACIONES*\n━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Total resenas: *{total}*\nProducto: *{pp}/5*  Servicio: *{ps}/5*",
+        _kbd([[_btn("Ver resenas", f"{PFX}sug_pag|0")],[_btn_v("main")]]))
 
-# ─────────────────────────────────────────────
-# SECCIÓN: SISTEMA (solo admin_tecnico)
-# ─────────────────────────────────────────────
+async def _list_sugerencias(query, tid, pagina=0):
+    N = 5; conn = get_connection(); c = conn.cursor()
+    c.execute("SELECT COUNT(*) as t FROM evaluaciones WHERE resena IS NOT NULL"); total = c.fetchone()["t"]
+    off = pagina * N
+    c.execute("SELECT id, numero_orden, puntuacion_producto, resena, timestamp FROM evaluaciones WHERE resena IS NOT NULL ORDER BY timestamp DESC LIMIT ? OFFSET ?", (N, off))
+    evals = [dict(r) for r in c.fetchall()]; conn.close()
+    if not evals:
+        await _resp(query, "No hay resenas aun.", _kbd([[_btn_v("sugerencias")]])); return
+    pags = -(-total // N)
+    filas = [[_btn(f"{'⭐'*(e['puntuacion_producto'] or 0) or '-'} | {(e['timestamp'] or '')[:10]} | {(e['resena'] or '')[:25]}...", f"{PFX}sug_det|{e['id']}")]
+             for e in evals]
+    nav = []
+    if pagina > 0:           nav.append(_btn("<< Ant", f"{PFX}sug_pag|{pagina-1}"))
+    if off + N < total:      nav.append(_btn("Sig >>", f"{PFX}sug_pag|{pagina+1}"))
+    if nav: filas.append(nav)
+    filas.append([_btn_v("sugerencias")])
+    await _resp(query, f"*RESENAS* (pag {pagina+1}/{pags})", _kbd(filas))
 
-async def _pantalla_sistema(query, telegram_id: str):
-    if not _es_admin_tecnico(telegram_id):
-        await query.answer("Solo disponible para Admin Tecnico.", show_alert=True)
-        return
-    await _responder(
-        query,
-        "*SISTEMA*\nHerramientas tecnicas:",
-        _kbd([
-            [_btn("Auditoria reciente",  f"{PFX}sist_audit|")],
-            [_btn("Usuarios bloqueados", f"{PFX}sist_spam|")],
-            [_btn("Estadisticas de BD",  f"{PFX}sist_stats|")],
-            [_btn_volver("main")],
-        ])
-    )
+async def _det_sugerencia(query, tid, eval_id):
+    conn = get_connection(); c = conn.cursor()
+    c.execute("SELECT * FROM evaluaciones WHERE id=?", (eval_id,)); e = c.fetchone(); conn.close()
+    if not e:
+        await _resp(query, "Resena no encontrada.", _kbd([[_btn_v("sugerencias")]])); return
+    e = dict(e)
+    def est(n): return ("⭐"*n) if n else "N/D"
+    await _resp(query,
+        f"*RESENA #{e['id']}*\nOrden: {e['numero_orden']}\nFecha: {(e['timestamp'] or '')[:16]}\n"
+        f"Producto: {est(e.get('puntuacion_producto'))}\nServicio: {est(e.get('puntuacion_servicio'))}\n"
+        f"Delivery: {est(e.get('puntuacion_delivery'))}\nComentario:\n_{e.get('resena') or 'Sin comentario'}_",
+        _kbd([[_btn_v("sugerencias")]]))
 
+async def _pant_delivery(query, tid):
+    conn = get_connection(); c = conn.cursor()
+    c.execute("SELECT COUNT(*) as t FROM repartidores"); total = c.fetchone()["t"]
+    c.execute("SELECT COUNT(*) as t FROM repartidores WHERE disponible=1"); act = c.fetchone()["t"]
+    c.execute("SELECT COUNT(*) as t FROM entregas WHERE estado NOT IN ('entregado','cancelado')"); cur = c.fetchone()["t"]
+    conn.close()
+    await _resp(query,
+        f"*GESTION DE DELIVERY*\n━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Registrados: *{total}*  Disponibles: *{act}*  En curso: *{cur}*\n\nQue deseas hacer?",
+        _kbd([[_btn("Ver repartidores", f"{PFX}deliv_list|")],
+              [_btn("➕ Registrar",      f"{PFX}deliv_nuevo|")],
+              [_btn_v("main")]]))
 
-async def _ver_auditoria(query, telegram_id: str):
-    if not _es_admin_tecnico(telegram_id):
-        await query.answer("Sin permiso.", show_alert=True)
-        return
+async def _list_repartidores(query, tid):
+    conn = get_connection(); c = conn.cursor()
+    c.execute("SELECT * FROM repartidores ORDER BY disponible DESC, nombre"); lista = [dict(r) for r in c.fetchall()]; conn.close()
+    if not lista:
+        await _resp(query, "No hay repartidores.",
+                    _kbd([[_btn("➕ Registrar", f"{PFX}deliv_nuevo|")],[_btn_v("delivery")]])); return
+    filas = [[_btn(f"{'🟢' if r['disponible'] else '🔴'} {(r.get('nombre') or r['telegram_id'])[:16]} | {r.get('vehiculo') or '?'} | {r.get('entregas_activas') or 0} activas",
+                   f"{PFX}deliv_det|{r['telegram_id']}")]
+             for r in lista]
+    filas.append([_btn_v("delivery")])
+    await _resp(query, f"*REPARTIDORES* ({len(lista)})\n🟢 disponible  |  🔴 no disponible", _kbd(filas))
+
+async def _det_repartidor(query, tid, target_id):
+    r = get_repartidor(target_id)
+    if not r:
+        await _resp(query, "No encontrado.", _kbd([[_btn_v("delivery")]])); return
+    conn = get_connection(); c = conn.cursor()
+    c.execute("SELECT COUNT(*) as t FROM entregas WHERE telegram_delivery=?", (target_id,)); te = c.fetchone()["t"]
+    conn.close()
+    tog_lbl = "Poner no disponible" if r["disponible"] else "Poner disponible"
+    tog_val = "0" if r["disponible"] else "1"
+    await _resp(query,
+        f"*REPARTIDOR*\nID: `{r['telegram_id']}`\nNombre: {r.get('nombre') or 'Sin nombre'}\n"
+        f"Vehiculo: {r.get('vehiculo') or 'No registrado'}\nPlaca: {r.get('placa') or 'No registrada'}\n"
+        f"Estado: {'🟢 Disponible' if r['disponible'] else '🔴 No disponible'}\n"
+        f"Entregas activas: {r.get('entregas_activas') or 0}  Total: {te}\nRegistro: {(r.get('fecha_registro') or '')[:10]}",
+        _kbd([[_btn(tog_lbl, f"{PFX}deliv_toggle|{target_id}|{tog_val}")],[_btn_v("deliv_list|")]]))
+
+async def _toggle_repartidor(query, tid, target_id, disponible):
+    r = get_repartidor(target_id)
+    if not r: await query.answer("No encontrado.", show_alert=True); return
+    actualizar_disponibilidad_repartidor(target_id, disponible)
+    log_accion(tid, "repartidor_toggle", {"target": target_id, "disponible": disponible})
+    await _resp(query, f"Repartidor *{r.get('nombre') or target_id}* marcado como *{'disponible' if disponible else 'no disponible'}*.",
+                _kbd([[_btn_v(f"deliv_det|{target_id}")]]))
+
+async def _pant_sistema(query, tid):
+    await _resp(query, "*SISTEMA*\nHerramientas tecnicas:",
+        _kbd([[_btn("Auditoria",    f"{PFX}sist_audit|")],
+              [_btn("Bloqueados",   f"{PFX}sist_spam|")],
+              [_btn("Estadisticas", f"{PFX}sist_stats|")],
+              [_btn_v("main")]]))
+
+async def _ver_auditoria(query, tid):
     registros = get_auditoria(limite=15)
     if not registros:
-        await _responder(query, "No hay registros de auditoria aun.",
-                         _kbd([[_btn_volver("sistema")]]))
-        return
+        await _resp(query, "No hay registros.", _kbd([[_btn_v("sistema")]])); return
     texto = "*AUDITORIA* (ultimas 15)\n"
     for r in registros:
-        hora   = (r.get("timestamp") or "")[:16]
-        accion = r.get("accion", "")
-        rol    = r.get("rol", "")
-        texto += f"`{hora}` | {rol} | {accion}\n"
-    await _responder(query, texto, _kbd([[_btn_volver("sistema")]]))
+        texto += f"`{(r.get('timestamp') or '')[:16]}` | {r.get('rol','')} | {r.get('accion','')}\n"
+    await _resp(query, texto, _kbd([[_btn_v("sistema")]]))
 
-
-async def _ver_bloqueados(query, telegram_id: str):
-    if not _es_admin_tecnico(telegram_id):
-        await query.answer("Sin permiso.", show_alert=True)
-        return
-    conn  = get_connection()
-    c     = conn.cursor()
-    ahora = datetime.now().isoformat()
-    c.execute(
-        "SELECT r.telegram_id, u.nombre, r.bloqueado_hasta "
-        "FROM rate_limit r LEFT JOIN usuarios u ON r.telegram_id = u.telegram_id "
-        "WHERE r.bloqueado_hasta > ? ORDER BY r.bloqueado_hasta DESC",
-        (ahora,)
-    )
-    bloqueados = [dict(r) for r in c.fetchall()]
-    conn.close()
-    if not bloqueados:
-        texto = "*BLOQUEADOS*\nNingun usuario bloqueado en este momento."
+async def _ver_bloqueados(query, tid):
+    conn = get_connection(); c = conn.cursor()
+    c.execute("SELECT r.telegram_id, u.nombre, r.bloqueado_hasta FROM rate_limit r LEFT JOIN usuarios u ON r.telegram_id=u.telegram_id WHERE r.bloqueado_hasta > ? ORDER BY r.bloqueado_hasta DESC",
+              (datetime.now().isoformat(),))
+    bl = [dict(r) for r in c.fetchall()]; conn.close()
+    if not bl:
+        texto = "*BLOQUEADOS*\nNingun usuario bloqueado."
     else:
-        texto = f"*BLOQUEADOS* ({len(bloqueados)})\n"
-        for b in bloqueados:
-            nombre = b.get("nombre") or b["telegram_id"]
-            hasta  = (b["bloqueado_hasta"] or "")[:16]
-            texto += f"- {nombre} hasta {hasta}\n"
-    await _responder(query, texto, _kbd([[_btn_volver("sistema")]]))
+        texto = f"*BLOQUEADOS* ({len(bl)})\n"
+        for b in bl:
+            texto += f"- {b.get('nombre') or b['telegram_id']} hasta {(b['bloqueado_hasta'] or '')[:16]}\n"
+    await _resp(query, texto, _kbd([[_btn_v("sistema")]]))
 
-
-async def _ver_estadisticas(query, telegram_id: str):
-    if not _es_admin_tecnico(telegram_id):
-        await query.answer("Sin permiso.", show_alert=True)
-        return
-    conn = get_connection()
-    c    = conn.cursor()
-
-    def count(sql, params=()):
-        c.execute(sql, params)
-        return c.fetchone()[0]
-
-    total_usu    = count("SELECT COUNT(*) FROM usuarios")
-    activos_usu  = count("SELECT COUNT(*) FROM usuarios WHERE activo = 1")
-    total_ped    = count("SELECT COUNT(*) FROM pedidos")
-    activos_ped  = count("SELECT COUNT(*) FROM pedidos WHERE estado NOT IN ('completado','entregado','cancelado')")
-    total_msg    = count("SELECT COUNT(*) FROM conversaciones")
-    total_audit  = count("SELECT COUNT(*) FROM auditoria")
+async def _ver_stats(query, tid):
+    conn = get_connection(); c = conn.cursor()
+    def cnt(sql): c.execute(sql); return c.fetchone()[0]
+    total_u = cnt("SELECT COUNT(*) FROM usuarios")
+    act_u   = cnt("SELECT COUNT(*) FROM usuarios WHERE activo=1")
+    total_p = cnt("SELECT COUNT(*) FROM productos_config")
+    act_p   = cnt("SELECT COUNT(*) FROM productos_config WHERE activo=1")
+    total_o = cnt("SELECT COUNT(*) FROM pedidos")
+    cur_o   = cnt("SELECT COUNT(*) FROM pedidos WHERE estado NOT IN ('completado','entregado','cancelado')")
+    msgs    = cnt("SELECT COUNT(*) FROM conversaciones")
+    audit   = cnt("SELECT COUNT(*) FROM auditoria")
     c.execute("SELECT SUM(total) FROM pedidos WHERE estado IN ('completado','entregado')")
-    ventas = c.fetchone()[0] or 0.0
+    ventas  = c.fetchone()[0] or 0.0
     conn.close()
+    await _resp(query,
+        f"*ESTADISTICAS*\nUsuarios: {total_u} ({act_u} activos)\n"
+        f"Productos: {total_p} ({act_p} activos)\nPedidos: {total_o} ({cur_o} en curso)\n"
+        f"Mensajes: {msgs}  Auditoria: {audit}\nVentas confirmadas: *${ventas:.2f}*",
+        _kbd([[_btn_v("sistema")]]))
 
-    await _responder(
-        query,
-        "*ESTADISTICAS DEL SISTEMA*\n"
-        f"Usuarios registrados: {total_usu}\n"
-        f"Usuarios activos: {activos_usu}\n"
-        f"Pedidos totales: {total_ped}\n"
-        f"Pedidos en curso: {activos_ped}\n"
-        f"Mensajes guardados: {total_msg}\n"
-        f"Registros auditoria: {total_audit}\n"
-        f"Ventas totales: ${ventas:.2f}",
-        _kbd([[_btn_volver("sistema")]])
-    )
+
+# ══════════════════════════════════════════════════════════════════════════════
+# COMANDO /cancelar
+# ══════════════════════════════════════════════════════════════════════════════
+
+async def handle_cancelar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """
+    Cancela cualquier flujo admin activo y regresa al menú principal.
+    Registrar en main_bot.py:
+        app.add_handler(CommandHandler("cancelar", handle_cancelar_command))
+    """
+    tid = str(update.effective_user.id)
+    if not _es_admin(tid):
+        return
+    estado_activo = context.user_data.get("admin_estado")
+    context.user_data.pop("admin_estado", None)
+    context.user_data.pop("admin_param",  None)
+    _limpiar_tmp(context)
+    if estado_activo:
+        log_accion(tid, "flujo_cancelado", {"estado": estado_activo})
+        msg = "Operacion cancelada.\n\n"
+    else:
+        msg = "No hay ninguna operacion activa.\n\n"
+    await update.message.reply_text(
+        msg + _txt_main(),
+        reply_markup=_kbd_main(tid),
+        parse_mode="Markdown")

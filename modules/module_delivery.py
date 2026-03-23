@@ -14,29 +14,40 @@
 #       asignar_delivery, handle_precio_delivery,
 #       notificar_delivery_pedido_listo,
 #       handle_callback_delivery_acepto, handle_callback_delivery_entregado,
-#       handle_callback_cliente_recibio
+#       handle_callback_cliente_recibio, handle_callback_cliente_inconforme,
+#       handle_callback_cliente_no_recibio
 #   )
+#
+# ACCESO A BD: exclusivamente a través de module_database.py
+# No se realiza ningún acceso directo a SQLite desde este módulo.
 
 import sys
-import sqlite3
-import os
 from pathlib import Path
-
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 
-from config import ADMIN_CHAT_ID, DB_PATH, DESPACHO_RECORDATORIO
+from config import ADMIN_CHAT_ID, DESPACHO_RECORDATORIO
+from modules.module_database import (
+    get_repartidor,
+    get_repartidores_disponibles,
+    get_entrega,
+    crear_o_actualizar_entrega,
+    actualizar_estado_entrega,
+    cambiar_carga_delivery,
+    pre_guardar_ubicacion_entrega,
+)
 from modules.module_security import log_accion
+
 
 # ─────────────────────────────────────────────
 # CONSTANTES DE TIEMPO
 # ─────────────────────────────────────────────
 
-DELIVERY_ESPERA_ACEPTACION  = 300   # 5 min: tiempo para que delivery acepte
-DELIVERY_MAX_RECORDATORIOS  = 3     # intentos antes de escalar al admin
-DELIVERY_ESPERA_ENTREGA     = 600   # 10 min: tiempo para confirmar entrega
+DELIVERY_ESPERA_ACEPTACION = 300   # 5 min: tiempo para que delivery acepte
+DELIVERY_MAX_RECORDATORIOS = 3     # intentos antes de escalar al admin
+DELIVERY_ESPERA_ENTREGA    = 600   # 10 min: tiempo para confirmar entrega
 
 
 # ─────────────────────────────────────────────
@@ -87,151 +98,6 @@ def teclado_cliente_recibio(numero_orden: str, telegram_cliente: str) -> InlineK
 
 
 # ─────────────────────────────────────────────
-# ACCESO A BASE DE DATOS (funciones internas)
-# ─────────────────────────────────────────────
-
-def _get_connection():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
-def _get_repartidores_disponibles() -> list[dict]:
-    """Repartidores activos ordenados por carga (menos entregas activas primero)."""
-    conn = _get_connection()
-    c = conn.cursor()
-    c.execute(
-        "SELECT * FROM repartidores WHERE disponible = 1 "
-        "ORDER BY entregas_activas ASC"
-    )
-    rows = [dict(r) for r in c.fetchall()]
-    conn.close()
-    return rows
-
-
-def _get_repartidor(telegram_id: str) -> dict | None:
-    """Datos de un repartidor por su telegram_id."""
-    conn = _get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM repartidores WHERE telegram_id = ?", (str(telegram_id),))
-    row = c.fetchone()
-    conn.close()
-    return dict(row) if row else None
-
-
-def _get_entrega(numero_orden: str) -> dict | None:
-    """Datos de una entrega por número de orden."""
-    conn = _get_connection()
-    c = conn.cursor()
-    c.execute("SELECT * FROM entregas WHERE numero_orden = ?", (numero_orden,))
-    row = c.fetchone()
-    conn.close()
-    return dict(row) if row else None
-
-
-def _crear_o_actualizar_entrega(numero_orden: str, telegram_delivery: str,
-                                 precio: float, direccion: str,
-                                 lat: float = None, lon: float = None) -> bool:
-    """Crea o actualiza el registro de entrega con delivery asignado y precio."""
-    conn = _get_connection()
-    try:
-        # Intentar actualizar si ya existe (puede haber sido pre-creada sin delivery)
-        c = conn.cursor()
-        c.execute("SELECT id FROM entregas WHERE numero_orden = ?", (numero_orden,))
-        existe = c.fetchone()
-        if existe:
-            conn.execute(
-                """UPDATE entregas SET telegram_delivery = ?, precio_delivery = ?,
-                   direccion_cliente = ?, ubicacion_lat = ?, ubicacion_lon = ?,
-                   estado = 'asignada'
-                   WHERE numero_orden = ?""",
-                (str(telegram_delivery), precio, direccion, lat, lon, numero_orden)
-            )
-        else:
-            conn.execute(
-                """INSERT INTO entregas
-                   (numero_orden, telegram_delivery, precio_delivery,
-                    direccion_cliente, ubicacion_lat, ubicacion_lon, estado)
-                   VALUES (?, ?, ?, ?, ?, ?, 'asignada')""",
-                (numero_orden, str(telegram_delivery), precio, direccion, lat, lon)
-            )
-        conn.commit()
-        return True
-    except Exception as e:
-        print(f"[DELIVERY] Error en DB al crear entrega: {e}")
-        return False
-    finally:
-        conn.close()
-
-
-def _actualizar_estado_entrega(numero_orden: str, estado: str) -> None:
-    """Actualiza el estado de una entrega (asignada / en_camino / entregado)."""
-    conn = _get_connection()
-    if estado == "entregado":
-        conn.execute(
-            "UPDATE entregas SET estado = ?, fecha_entrega = CURRENT_TIMESTAMP "
-            "WHERE numero_orden = ?",
-            (estado, numero_orden)
-        )
-    else:
-        conn.execute(
-            "UPDATE entregas SET estado = ? WHERE numero_orden = ?",
-            (estado, numero_orden)
-        )
-    conn.commit()
-    conn.close()
-
-
-def _cambiar_carga_delivery(telegram_id: str, delta: int) -> None:
-    """Suma o resta del contador de entregas activas del repartidor."""
-    conn = _get_connection()
-    conn.execute(
-        "UPDATE repartidores SET "
-        "entregas_activas = MAX(0, entregas_activas + ?) "
-        "WHERE telegram_id = ?",
-        (delta, str(telegram_id))
-    )
-    conn.commit()
-    conn.close()
-
-
-
-def _pre_guardar_ubicacion_entrega(numero_orden: str, direccion: str,
-                                    lat: float, lon: float) -> None:
-    """
-    Guarda dirección y coordenadas en la tabla entregas en el momento de
-    asignar el delivery — ANTES de que el repartidor acepte y dé su precio.
-    Así están disponibles cuando handle_precio_delivery() llame a _get_entrega().
-    Si el registro ya existe (reasignación), solo actualiza ubicación.
-    """
-    conn = _get_connection()
-    try:
-        c = conn.cursor()
-        c.execute("SELECT id FROM entregas WHERE numero_orden = ?", (numero_orden,))
-        existe = c.fetchone()
-        if existe:
-            conn.execute(
-                "UPDATE entregas SET direccion_cliente = ?, "
-                "ubicacion_lat = ?, ubicacion_lon = ? WHERE numero_orden = ?",
-                (direccion, lat, lon, numero_orden)
-            )
-        else:
-            conn.execute(
-                "INSERT INTO entregas (numero_orden, direccion_cliente, "
-                "ubicacion_lat, ubicacion_lon, estado) VALUES (?, ?, ?, ?, 'pendiente')",
-                (numero_orden, direccion, lat, lon)
-            )
-        conn.commit()
-        print(f"[DELIVERY] Ubicación pre-guardada para orden {numero_orden}: "
-              f"lat={lat:.6f}, lon={lon:.6f}")
-    except Exception as e:
-        print(f"[DELIVERY] Error pre-guardando ubicación: {e}")
-    finally:
-        conn.close()
-
-
-# ─────────────────────────────────────────────
 # 1. ASIGNAR DELIVERY — punto de entrada principal
 # ─────────────────────────────────────────────
 
@@ -255,13 +121,12 @@ async def asignar_delivery(context,
                  if lat and lon else "Ubicación no disponible")
 
     # Guardar ubicación en DB ANTES de que el delivery acepte
-    # → así handle_precio_delivery puede leerla con _get_entrega()
-    _pre_guardar_ubicacion_entrega(numero_orden, direccion, lat, lon)
+    # → así handle_precio_delivery puede leerla con get_entrega()
+    pre_guardar_ubicacion_entrega(numero_orden, direccion, lat, lon)
 
-    repartidores = _get_repartidores_disponibles()
+    repartidores = get_repartidores_disponibles()
 
     if not repartidores:
-        # Sin delivery — notificar al admin para gestión manual
         print(f"[DELIVERY] Sin repartidores disponibles para orden {numero_orden}")
         await context.bot.send_message(
             chat_id=ADMIN_CHAT_ID,
@@ -289,16 +154,14 @@ async def asignar_delivery(context,
                    {"numero_orden": numero_orden})
         return
 
-    delivery = repartidores[0]  # El de menor carga
+    delivery    = repartidores[0]  # el de menor carga
     delivery_id = delivery["telegram_id"]
     nombre_del  = delivery.get("nombre", "Repartidor")
 
     print(f"[DELIVERY] Asignando orden {numero_orden} → delivery {delivery_id} ({nombre_del})")
 
-    # Guardar delivery_id en pedidos_tmp para referencia si acepta
     pedidos_tmp.setdefault(telegram_cliente, {})["delivery_id_pendiente"] = delivery_id
 
-    # Notificar al delivery
     await context.bot.send_message(
         chat_id=int(delivery_id),
         text=(
@@ -314,7 +177,6 @@ async def asignar_delivery(context,
         reply_markup=teclado_delivery_acepto(numero_orden, telegram_cliente)
     )
 
-    # Job de recordatorio si el delivery no acepta a tiempo
     context.job_queue.run_once(
         recordatorio_aceptacion_delivery,
         when=DELIVERY_ESPERA_ACEPTACION,
@@ -326,7 +188,7 @@ async def asignar_delivery(context,
             "direccion":        direccion,
             "lat":              lat,
             "lon":              lon,
-            "resumen":          resumen_pedido
+            "resumen":          resumen_pedido,
         },
         name=f"delivery_aceptacion_{numero_orden}"
     )
@@ -359,14 +221,13 @@ async def recordatorio_aceptacion_delivery(context: ContextTypes.DEFAULT_TYPE) -
                         if lat and lon else "No disponible")
 
     # Si ya fue registrada en DB → delivery aceptó, no hacer nada
-    entrega = _get_entrega(numero_orden)
+    entrega = get_entrega(numero_orden)
     if entrega and entrega.get("telegram_delivery"):
         return
 
     print(f"[DELIVERY] Sin respuesta de {delivery_id} — intento {intento}/{DELIVERY_MAX_RECORDATORIOS}")
 
     if intento >= DELIVERY_MAX_RECORDATORIOS:
-        # Escalar al admin
         await context.bot.send_message(
             chat_id=ADMIN_CHAT_ID,
             text=(
@@ -390,16 +251,13 @@ async def recordatorio_aceptacion_delivery(context: ContextTypes.DEFAULT_TYPE) -
         )
         return
 
-    # Buscar otro delivery (diferente al que no respondió)
-    repartidores = _get_repartidores_disponibles()
+    repartidores = get_repartidores_disponibles()
     siguientes   = [r for r in repartidores if r["telegram_id"] != delivery_id]
 
     if siguientes:
-        nuevo        = siguientes[0]
-        nuevo_id     = nuevo["telegram_id"]
-        delivery_id  = nuevo_id
+        delivery_id = siguientes[0]["telegram_id"]
         await context.bot.send_message(
-            chat_id=int(nuevo_id),
+            chat_id=int(delivery_id),
             text=(
                 f"🛵 NUEVA ENTREGA DISPONIBLE\n"
                 f"━━━━━━━━━━━━━━━━━━━━━\n"
@@ -423,7 +281,6 @@ async def recordatorio_aceptacion_delivery(context: ContextTypes.DEFAULT_TYPE) -
             reply_markup=teclado_delivery_acepto(numero_orden, telegram_cliente)
         )
 
-    # Programar siguiente recordatorio
     context.job_queue.run_once(
         recordatorio_aceptacion_delivery,
         when=DELIVERY_ESPERA_ACEPTACION,
@@ -447,8 +304,7 @@ async def handle_callback_delivery_acepto(query, context,
     """
     delivery_id = str(query.from_user.id)
 
-    # Verificar que sea un delivery registrado
-    repartidor = _get_repartidor(delivery_id)
+    repartidor = get_repartidor(delivery_id)
     if not repartidor:
         await query.answer(
             "No estás registrado como repartidor. Contacta al administrador.",
@@ -456,15 +312,13 @@ async def handle_callback_delivery_acepto(query, context,
         )
         return
 
-    # Cancelar recordatorios
     for job in context.job_queue.get_jobs_by_name(f"delivery_aceptacion_{numero_orden}"):
         job.schedule_removal()
 
-    # Registrar estado del delivery
     estados[delivery_id] = "esperando_precio_delivery"
     pedidos_tmp.setdefault(delivery_id, {}).update({
         "numero_orden":     numero_orden,
-        "telegram_cliente": telegram_cliente
+        "telegram_cliente": telegram_cliente,
     })
 
     try:
@@ -498,9 +352,8 @@ async def handle_precio_delivery(update, context,
     Procesa el precio enviado por el delivery al escribir en el chat.
     Retorna True si el mensaje fue manejado (para que main_bot haga return).
 
-    Parámetro enviar_orden_despacho_fn: referencia a la función
-    enviar_orden_admin_despacho() definida en main_bot.py.
-    Se inyecta para no crear dependencia circular.
+    Parámetro enviar_orden_despacho_fn: referencia a enviar_orden_admin_despacho()
+    definida en main_bot.py. Se inyecta para evitar dependencia circular.
     """
     delivery_id = str(update.effective_user.id)
 
@@ -523,32 +376,29 @@ async def handle_precio_delivery(update, context,
     numero_orden     = pedidos_tmp.get(delivery_id, {}).get("numero_orden", "S/N")
     telegram_cliente = pedidos_tmp.get(delivery_id, {}).get("telegram_cliente", "")
 
-    repartidor = _get_repartidor(delivery_id)
+    repartidor = get_repartidor(delivery_id)
     nombre_del = repartidor.get("nombre", "Repartidor") if repartidor else "Repartidor"
     vehiculo   = repartidor.get("vehiculo", "vehículo")  if repartidor else "vehículo"
     placa      = repartidor.get("placa", "S/P")           if repartidor else "S/P"
 
-    # Obtener datos de dirección (puede haber sido guardada al recibir ubicación)
-    entrega_previa = _get_entrega(numero_orden)
+    # Obtener datos de dirección guardados al recibir la ubicación del cliente
+    entrega_previa = get_entrega(numero_orden)
     direccion = entrega_previa.get("direccion_cliente", "") if entrega_previa else ""
     lat       = entrega_previa.get("ubicacion_lat")          if entrega_previa else None
     lon       = entrega_previa.get("ubicacion_lon")          if entrega_previa else None
 
-    # Registrar entrega en DB con precio y delivery confirmado
-    _crear_o_actualizar_entrega(numero_orden, delivery_id, precio, direccion, lat, lon)
-    _cambiar_carga_delivery(delivery_id, +1)
+    # Registrar entrega en DB con delivery confirmado y precio
+    crear_o_actualizar_entrega(numero_orden, delivery_id, precio, direccion, lat, lon)
+    cambiar_carga_delivery(delivery_id, +1)
 
-    # Actualizar estado del delivery
     estados[delivery_id] = "delivery_activo"
 
-    # Confirmar al delivery
     await update.message.reply_text(
         f"✅ Registrado! Cobrarás ${precio:.2f} por esta entrega.\n\n"
         f"Cuando el pedido esté listo te avisaremos para que vayas a recogerlo. "
         f"Por favor mantén el bot activo!"
     )
 
-    # Notificar al cliente con datos del repartidor
     if telegram_cliente:
         await context.bot.send_message(
             chat_id=int(telegram_cliente),
@@ -565,7 +415,6 @@ async def handle_precio_delivery(update, context,
             )
         )
 
-    # Enviar Orden de Despacho al empleado para preparar el pedido
     await enviar_orden_despacho_fn(context, telegram_cliente, numero_orden, "domicilio")
 
     log_accion(delivery_id, "delivery_precio_registrado",
@@ -589,10 +438,9 @@ async def notificar_delivery_pedido_listo(context,
     Avisa al delivery que puede ir al bar a recoger el pedido y lanza
     un job de seguimiento para confirmar la entrega.
     """
-    entrega = _get_entrega(numero_orden)
+    entrega = get_entrega(numero_orden)
     if not entrega:
         print(f"[DELIVERY] No se encontró registro de entrega para orden {numero_orden}")
-        # Notificar al admin por si acaso
         await context.bot.send_message(
             chat_id=ADMIN_CHAT_ID,
             text=(
@@ -615,14 +463,13 @@ async def notificar_delivery_pedido_listo(context,
         )
         return
 
-    _actualizar_estado_entrega(numero_orden, "en_camino")
+    actualizar_estado_entrega(numero_orden, "en_camino")
 
-    # Construir link de Maps con la ubicación guardada del cliente
-    lat_e  = entrega.get("ubicacion_lat")
-    lon_e  = entrega.get("ubicacion_lon")
-    dir_e  = entrega.get("direccion_cliente", "No especificada")
+    lat_e = entrega.get("ubicacion_lat")
+    lon_e = entrega.get("ubicacion_lon")
+    dir_e = entrega.get("direccion_cliente", "No especificada")
     if lat_e and lon_e:
-        maps_listo = f"https://www.google.com/maps?q={float(lat_e):.6f},{float(lon_e):.6f}"
+        maps_listo    = f"https://www.google.com/maps?q={float(lat_e):.6f},{float(lon_e):.6f}"
         ubicacion_txt = f"📍 Dirección: {dir_e}\n🗺️ Maps: {maps_listo}"
     else:
         ubicacion_txt = f"📍 Dirección: {dir_e}"
@@ -640,7 +487,6 @@ async def notificar_delivery_pedido_listo(context,
         reply_markup=teclado_delivery_entregado(numero_orden, telegram_cliente)
     )
 
-    # Job de seguimiento — insistir si delivery no confirma entrega
     context.job_queue.run_once(
         recordatorio_entrega_delivery,
         when=DELIVERY_ESPERA_ENTREGA,
@@ -648,7 +494,7 @@ async def notificar_delivery_pedido_listo(context,
             "numero_orden":     numero_orden,
             "telegram_cliente": telegram_cliente,
             "delivery_id":      delivery_id,
-            "intento":          1
+            "intento":          1,
         },
         name=f"delivery_entrega_{numero_orden}"
     )
@@ -672,8 +518,7 @@ async def recordatorio_entrega_delivery(context: ContextTypes.DEFAULT_TYPE) -> N
     delivery_id      = data["delivery_id"]
     intento          = data["intento"]
 
-    # Verificar si ya fue confirmada
-    entrega = _get_entrega(numero_orden)
+    entrega = get_entrega(numero_orden)
     if entrega and entrega.get("estado") == "entregado":
         return
 
@@ -723,12 +568,11 @@ async def handle_callback_delivery_entregado(query, context,
     """
     delivery_id = str(query.from_user.id)
 
-    # Cancelar job de seguimiento
     for job in context.job_queue.get_jobs_by_name(f"delivery_entrega_{numero_orden}"):
         job.schedule_removal()
 
-    _actualizar_estado_entrega(numero_orden, "entregado")
-    _cambiar_carga_delivery(delivery_id, -1)  # liberar carga
+    actualizar_estado_entrega(numero_orden, "entregado")
+    cambiar_carga_delivery(delivery_id, -1)
 
     try:
         await query.edit_message_text(
@@ -740,7 +584,6 @@ async def handle_callback_delivery_entregado(query, context,
     log_accion(delivery_id, "delivery_entrega_confirmada",
                {"numero_orden": numero_orden, "telegram_cliente": telegram_cliente})
 
-    # Pedir al cliente que confirme recepción
     if telegram_cliente:
         await context.bot.send_message(
             chat_id=int(telegram_cliente),
@@ -766,7 +609,7 @@ async def handle_callback_cliente_recibio(query, context,
                                            enviar_pregunta_evaluacion_fn) -> None:
     """
     Llamado desde handle_botones() cuando el cliente confirma haber recibido
-    su pedido. Inicia el flujo de evaluación: producto → servicio → delivery.
+    su pedido conforme. Inicia el flujo de evaluación.
     """
     try:
         await query.edit_message_text(
@@ -778,7 +621,6 @@ async def handle_callback_cliente_recibio(query, context,
     log_accion(telegram_cliente, "cliente_confirmo_recepcion",
                {"numero_orden": numero_orden})
 
-    # Iniciar evaluación
     estados[telegram_cliente] = "evaluando"
     await enviar_pregunta_evaluacion_fn(
         context, telegram_cliente, numero_orden, "producto"
@@ -810,7 +652,6 @@ async def handle_callback_cliente_inconforme(query, context,
     log_accion(telegram_cliente, "cliente_recibio_inconforme",
                {"numero_orden": numero_orden})
 
-    # Alertar al admin
     await context.bot.send_message(
         chat_id=ADMIN_CHAT_ID,
         text=(
@@ -823,7 +664,6 @@ async def handle_callback_cliente_inconforme(query, context,
         )
     )
 
-    # Aviso al cliente y continuar con evaluación
     await context.bot.send_message(
         chat_id=int(telegram_cliente),
         text=(
@@ -833,6 +673,7 @@ async def handle_callback_cliente_inconforme(query, context,
         )
     )
     estados[telegram_cliente] = "evaluando"
+    pedidos_tmp.setdefault(telegram_cliente, {})["inconforme"] = True
     await enviar_pregunta_evaluacion_fn(
         context, telegram_cliente, numero_orden, "producto"
     )
@@ -849,8 +690,8 @@ async def handle_callback_cliente_no_recibio(query, context,
                                               pedidos_tmp: dict) -> None:
     """
     Cliente presionó "No recibí mi pedido".
-    Genera alerta urgente al admin para que gestione el caso.
-    No pide evaluación — el caso requiere resolución manual primero.
+    Genera alerta urgente al admin. No inicia evaluación — requiere
+    resolución manual primero.
     """
     try:
         await query.edit_message_text(
@@ -862,7 +703,6 @@ async def handle_callback_cliente_no_recibio(query, context,
     log_accion(telegram_cliente, "cliente_no_recibio_pedido",
                {"numero_orden": numero_orden})
 
-    # Alerta urgente al admin
     await context.bot.send_message(
         chat_id=ADMIN_CHAT_ID,
         text=(
@@ -875,7 +715,6 @@ async def handle_callback_cliente_no_recibio(query, context,
         )
     )
 
-    # Mensaje al cliente
     await context.bot.send_message(
         chat_id=int(telegram_cliente),
         text=(

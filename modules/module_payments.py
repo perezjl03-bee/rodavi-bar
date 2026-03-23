@@ -86,8 +86,31 @@ def registrar_pago(numero_orden: str, metodo: str, valor: float):
     conn.close()
 
 def confirmar_pago(numero_orden: str, confirmado_por: str):
-    """Marca el pago como confirmado"""
+    """
+    Marca el pago como confirmado.
+
+    ── CORRECCIÓN BUG #1 ───────────────────────────────────────────────────
+    Antes: el segundo UPDATE guardaba 'confirmado_por' (el ID de Telegram del
+    admin, ej: "123456789") en el campo metodo_pago de la tabla pedidos.
+    Esto corrompía la BD y rompería los reportes.
+
+    Ahora: se recupera el método real (efectivo / transferencia / deuna) desde
+    la tabla 'pagos', donde registrar_pago() lo guarda correctamente.
+    Si por alguna razón no hay registro previo (edge case), se usa 'efectivo'
+    como valor por defecto seguro en lugar del ID del admin.
+    ────────────────────────────────────────────────────────────────────────
+    """
     conn = get_connection()
+    c = conn.cursor()
+
+    # Recuperar el método real registrado por registrar_pago()
+    c.execute(
+        "SELECT metodo FROM pagos WHERE numero_orden = ? ORDER BY id DESC LIMIT 1",
+        (numero_orden,)
+    )
+    row = c.fetchone()
+    metodo_real = row["metodo"] if row else "efectivo"
+
     conn.execute(
         '''UPDATE pagos SET estado = 'confirmado', confirmado_por = ?
            WHERE numero_orden = ?''',
@@ -95,7 +118,7 @@ def confirmar_pago(numero_orden: str, confirmado_por: str):
     )
     conn.execute(
         "UPDATE pedidos SET estado = 'pago_confirmado', metodo_pago = ? WHERE numero_orden = ?",
-        (confirmado_por, numero_orden)
+        (metodo_real, numero_orden)   # ← ahora guarda el método correcto
     )
     conn.commit()
     conn.close()

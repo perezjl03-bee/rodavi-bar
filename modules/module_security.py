@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import (DB_PATH, ROL_CLIENTE, ROL_DELIVERY, ROL_EMPLEADO,
-                    ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO, ADMIN_CHAT_ID)
+                    ROL_ADMIN_NEGOCIO, ADMIN_CHAT_ID)
 
 # ─────────────────────────────────────────────
 # CONFIGURACIÓN DE SEGURIDAD
@@ -25,16 +25,16 @@ RATE_LIMIT_VENTANA    = 60   # ventana en segundos (1 minuto)
 BLOQUEO_DURACION      = 60   # segundos de bloqueo al exceder el límite
 
 # Quién puede confirmar pagos
-ROLES_CONFIRMAR_PAGO   = {ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO}
+ROLES_CONFIRMAR_PAGO   = {ROL_ADMIN_NEGOCIO}
 
 # Quién puede marcar un pedido como despachado
-ROLES_DESPACHAR        = {ROL_EMPLEADO, ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO}
+ROLES_DESPACHAR        = {ROL_EMPLEADO, ROL_ADMIN_NEGOCIO}
 
 # Quién puede ver reportes
-ROLES_REPORTES         = {ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO}
+ROLES_REPORTES         = {ROL_ADMIN_NEGOCIO}
 
 # Quién puede gestionar el sistema (admin total)
-ROLES_ADMIN_SISTEMA    = {ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO}
+ROLES_ADMIN_SISTEMA    = {ROL_ADMIN_NEGOCIO}
 
 
 # ─────────────────────────────────────────────
@@ -67,7 +67,7 @@ def check_rol(telegram_id: str, roles_permitidos: list | set) -> bool:
     Verifica si el usuario tiene alguno de los roles permitidos.
     
     Uso:
-        if not check_rol(tid, [ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO]):
+        if not check_rol(tid, [ROL_ADMIN_NEGOCIO]):
             return  # sin permiso
     """
     rol_actual = get_rol(str(telegram_id))
@@ -75,18 +75,13 @@ def check_rol(telegram_id: str, roles_permitidos: list | set) -> bool:
 
 
 def require_admin_negocio(telegram_id: str) -> bool:
-    """Atajo: True si es admin_negocio o admin_tecnico."""
+    """Atajo: True si es admin_negocio (acceso total)."""
     return check_rol(telegram_id, ROLES_ADMIN_SISTEMA)
 
 
-def require_admin_tecnico(telegram_id: str) -> bool:
-    """Atajo: True SOLO si es admin_tecnico (permiso máximo)."""
-    return get_rol(str(telegram_id)) == ROL_ADMIN_TECNICO
-
-
 def require_empleado(telegram_id: str) -> bool:
-    """Atajo: True si es empleado, admin_negocio o admin_tecnico."""
-    return check_rol(telegram_id, {ROL_EMPLEADO, ROL_ADMIN_NEGOCIO, ROL_ADMIN_TECNICO})
+    """Atajo: True si es empleado o admin_negocio."""
+    return check_rol(telegram_id, {ROL_EMPLEADO, ROL_ADMIN_NEGOCIO})
 
 
 def require_delivery(telegram_id: str) -> bool:
@@ -100,16 +95,8 @@ def require_delivery(telegram_id: str) -> bool:
 
 def puede_confirmar_pago(telegram_id: str) -> bool:
     """
-    Solo admin_negocio y admin_tecnico pueden presionar 'Confirmado' en pagos.
-
-    ── CORRECCIÓN ──────────────────────────────────────────────────────────
-    Antes: solo verificaba el rol en la BD.
-    Problema: el admin también usa el bot como cliente y puede estar registrado
-    con ROL_CLIENTE en la tabla usuarios, causando "acceso denegado" al
-    intentar confirmar pagos desde su chat de Telegram.
-    Solución: si el telegram_id coincide con ADMIN_CHAT_ID, se autoriza
-    directamente (igual que lo hace module_admin.py con _es_admin()).
-    ────────────────────────────────────────────────────────────────────────
+    Solo admin_negocio puede presionar 'Confirmado' en pagos.
+    Si el telegram_id coincide con ADMIN_CHAT_ID se autoriza directamente.
     """
     tid = str(telegram_id)
     # ADMIN_CHAT_ID siempre tiene permiso, independientemente del rol en BD
@@ -125,12 +112,8 @@ def puede_confirmar_pago(telegram_id: str) -> bool:
 
 def puede_despachar(telegram_id: str) -> bool:
     """
-    Empleado, admin_negocio y admin_tecnico pueden marcar 'Pedido despachado'.
-
-    ── CORRECCIÓN ──────────────────────────────────────────────────────────
-    Misma lógica que puede_confirmar_pago: ADMIN_CHAT_ID siempre puede
-    despachar, evitando el problema del rol en BD.
-    ────────────────────────────────────────────────────────────────────────
+    Empleado y admin_negocio pueden marcar 'Pedido despachado'.
+    ADMIN_CHAT_ID siempre puede despachar.
     """
     tid = str(telegram_id)
     if tid == str(ADMIN_CHAT_ID):
@@ -144,7 +127,7 @@ def puede_despachar(telegram_id: str) -> bool:
 
 
 def puede_ver_reportes(telegram_id: str) -> bool:
-    """Admin_negocio y admin_tecnico pueden ver reportes."""
+    """Solo admin_negocio puede ver reportes."""
     return check_rol(str(telegram_id), ROLES_REPORTES)
 
 
@@ -303,7 +286,7 @@ def get_auditoria(telegram_id: str = None, limite: int = 50) -> list[dict]:
     Devuelve los últimos registros de auditoría.
     
     Si se pasa telegram_id filtra por ese usuario.
-    Si se pasa None devuelve todos (para el admin técnico).
+    Si se pasa None devuelve todos (para el admin del negocio).
     
     Uso en module_admin.py:
         registros = get_auditoria(limite=20)

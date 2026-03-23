@@ -28,14 +28,15 @@ from modules.module_database import (init_database, guardar_evaluacion,
                                       get_evaluacion)
 from modules.module_users import get_or_create_user, log_mensaje, update_user_field
 from modules.module_ai_waiter import chat_with_ai
-from modules.module_payments import registrar_pago, confirmar_pago, rechazar_pago
-from modules.module_orders import generar_numero_orden
-from modules.module_cart import (iniciar_carrito, agregar_desde_mensaje,
-                                  agregar_desde_mensaje_con_contexto,
+from modules.module_payments import (registrar_pago, confirmar_pago, rechazar_pago,
+                                      get_instrucciones_pago, get_opciones_pago_texto)
+from modules.module_orders import generar_numero_orden, crear_pedido, get_pedido
+from modules.module_cart import (iniciar_carrito, get_carrito,
                                   actualizar_sabor, get_contexto_para_ia,
                                   get_total, get_resumen_carrito,
                                   limpiar_carrito, carrito_vacio, SABORES,
-                                  detectar_cantidad_sola, actualizar_cantidad_ultimo)
+                                  parsear_confirmaciones_ia, sincronizar_carrito_desde_ia,
+                                  parsear_resumen_y_construir_carrito)
 from modules import module_notifications as notif
 from modules.module_security import (
     check_rate_limit, puede_confirmar_pago, puede_despachar,
@@ -43,7 +44,9 @@ from modules.module_security import (
 )
 from modules.module_admin import (handle_admin_command,
                                    handle_admin_callback,
-                                   handle_admin_mensaje)
+                                   handle_admin_mensaje,
+                                   handle_cancelar_command)
+from modules.module_reports import handle_reportes_command, handle_reportes_callback
 # ── DELIVERY: nuevo módulo ────────────────────────────────────────────────────
 from modules.module_delivery import (
     asignar_delivery,
@@ -218,6 +221,57 @@ def detectar_imagen(texto: str) -> str | None:
                 return None
     return None
 
+def _restaurar_pedido_tmp(telegram_cliente: str, numero_orden: str) -> dict:
+    """
+    Garantiza que pedidos_tmp[telegram_cliente] tiene el campo 'tipo' correcto.
+
+    Caso normal: el entry existe en memoria con 'tipo' → no hace nada.
+    Caso post-reinicio: recupera el pedido desde la BD y reconstruye el entry.
+
+    IMPORTANTE — fallbacks NULL-safe:
+    dict.get("tipo", "bar") devuelve None si el campo existe pero es NULL.
+    Usamos `or "bar"` para cubrir ambos casos: campo ausente Y campo NULL.
+    """
+    if pedidos_tmp.get(telegram_cliente, {}).get("tipo"):
+        return pedidos_tmp[telegram_cliente]
+
+    print(f"[RESTAURAR] pedidos_tmp sin 'tipo' para {telegram_cliente}, "
+          f"recuperando orden {numero_orden} desde BD...")
+
+    pedido_bd = get_pedido(numero_orden)
+    if not pedido_bd:
+        # Pedido no encontrado en BD — puede ocurrir si el bot se reinició
+        # antes de que se llamara a crear_pedido() (muy temprano en el flujo).
+        # No se puede recuperar el tipo automáticamente; se escala al admin.
+        print(f"[RESTAURAR] ⚠️ Orden {numero_orden} no encontrada en BD. "
+              f"El flujo post-pago puede no ejecutarse correctamente.")
+        pedidos_tmp.setdefault(telegram_cliente, {})
+        return pedidos_tmp[telegram_cliente]
+
+    # Reconstruir el entry con fallbacks NULL-safe (or en lugar de default en get)
+    # Razón: dict.get("campo", "default") retorna None si el campo existe con valor NULL.
+    # La forma correcta es dict.get("campo") or "default".
+    pedidos_tmp[telegram_cliente] = {
+        "numero":      pedido_bd.get("numero_orden") or numero_orden,
+        "tipo":        pedido_bd.get("tipo") or "bar",
+        "total":       pedido_bd.get("total") or 0,
+        "metodo_pago": pedido_bd.get("metodo_pago") or "efectivo",
+        "estado":      pedido_bd.get("estado") or "pendiente",
+    }
+
+    # Restaurar el estado del cliente para que los mensajes post-callback
+    # sean coherentes (no queden en "conversando")
+    estado_bd = pedido_bd.get("estado") or ""
+    if estado_bd == "pago_confirmado":
+        estados[telegram_cliente] = "pedido_completo"
+    elif estado_bd in ("pendiente", "esperando_pago"):
+        estados[telegram_cliente] = "pago_verificando"
+
+    tipo_restaurado = pedidos_tmp[telegram_cliente]["tipo"]
+    print(f"[RESTAURAR] OK — tipo='{tipo_restaurado}' "
+          f"estado='{estado_bd}' para {telegram_cliente}")
+
+    return pedidos_tmp[telegram_cliente]
 
 def nueva_sesion(telegram_id: str):
     historiales[telegram_id] = []
@@ -254,14 +308,30 @@ def teclado_calificacion(categoria: str, numero_orden: str, telegram_id: str):
     return InlineKeyboardMarkup([botones])
 
 
+def teclado_acepto_pedido(numero_orden: str, telegram_id: str) -> InlineKeyboardMarkup:
+    """Botón que el cliente presiona para confirmar que el resumen del pedido es correcto."""
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton(
+            "✅ Confirmar pedido",
+            callback_data=f"pedido_aceptado|{numero_orden}|{telegram_id}"
+        )
+    ]])
+
+
 def teclado_tipo_servicio():
-    # ── CORRECCIÓN: InlineKeyboardMarkup (botones pegados al mensaje del bot)
-    # Antes era ReplyKeyboardMarkup que aparecía pegado al teclado del teléfono,
-    # casi invisible para el usuario. Ahora los botones van dentro del chat.
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("🍺 En el bar",    callback_data="tipo_servicio|bar")],
         [InlineKeyboardButton("🥡 Para llevar",  callback_data="tipo_servicio|llevar")],
         [InlineKeyboardButton("🛵 A domicilio",  callback_data="tipo_servicio|domicilio")],
+    ])
+
+
+def teclado_metodo_pago_bar():
+    """Botones inline para elegir método de pago cuando el servicio es en el bar."""
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("💵 Efectivo",               callback_data="metodo_pago_bar|efectivo")],
+        [InlineKeyboardButton("🏦 Transferencia bancaria",  callback_data="metodo_pago_bar|transferencia")],
+        [InlineKeyboardButton("📱 De Una! (QR Pichincha)",  callback_data="metodo_pago_bar|deuna")],
     ])
 
 
@@ -285,23 +355,84 @@ async def enviar_pregunta_evaluacion(context, telegram_id: str,
 # ─────────────────────────────────────────────
 
 async def recordatorio_comprobante(context: ContextTypes.DEFAULT_TYPE):
+    """
+    Recordatorio periódico para pagos pendientes.
+    Maneja DOS casos según el método de pago:
+    - efectivo:     recuerda al cliente ir a la barra y al admin confirmar
+    - transferencia/deuna: recuerda al cliente enviar el comprobante
+    """
     data         = context.job.data
     telegram_id  = data["telegram_id"]
     numero_orden = data["numero_orden"]
     intento      = data["intento"]
-    if estados.get(telegram_id) != "esperando_comprobante":
+
+    # Si el admin ya confirmó (estado cambió), el job se cancela solo
+    if estados.get(telegram_id) != "pago_verificando":
         return
+
+    metodo = pedidos_tmp.get(telegram_id, {}).get("metodo_pago", "transferencia")
+
     if intento >= PAGO_MAX_INTENTOS:
+        if metodo == "efectivo":
+            msg_pendiente = (
+                f"Tu pedido {numero_orden} quedo pendiente porque no pudimos "
+                f"confirmar tu pago en efectivo.\n\n"
+                f"Cuando quieras retomarlo escribe /start. "
+                f"O si necesitas ayuda escribe: hablar con el administrador"
+            )
+        else:
+            msg_pendiente = (
+                f"Tu pedido {numero_orden} quedo pendiente porque no recibimos "
+                f"el comprobante de pago.\n\n"
+                f"Cuando quieras retomarlo escribe /start. "
+                f"O si necesitas ayuda escribe: hablar con el administrador"
+            )
+        await context.bot.send_message(chat_id=int(telegram_id), text=msg_pendiente)
         await context.bot.send_message(
-            chat_id=int(telegram_id),
-            text="Tu pedido quedo pendiente. Cuando quieras retomarlo escribe /start."
+            chat_id=ADMIN_CHAT_ID,
+            text=(
+                f"⚠️ Pedido {numero_orden} cancelado por falta de confirmación de pago.\n"
+                f"Método: {metodo} | Cliente ID: {telegram_id}"
+            )
         )
         estados[telegram_id] = "conversando"
         return
-    await context.bot.send_message(
-        chat_id=int(telegram_id),
-        text=f"Recuerda enviarnos el comprobante para procesar tu orden {numero_orden}."
-    )
+
+    # ── Recordatorio al cliente ───────────────────────────────────────────
+    if metodo == "efectivo":
+        await context.bot.send_message(
+            chat_id=int(telegram_id),
+            text=(
+                f"Hola! Tu pedido {numero_orden} sigue esperando confirmacion de pago. 😊\n\n"
+                f"Recuerda acercarte a la barra y pagar al administrador para que "
+                f"empecemos a preparar tu pedido."
+            )
+        )
+        # Reenviar botón al admin para que confirme cuando el cliente pague
+        resumen = get_resumen_carrito(telegram_id, numero_orden)
+        await context.bot.send_message(
+            chat_id=ADMIN_CHAT_ID,
+            text=(
+                f"💵 RECORDATORIO — PAGO EN EFECTIVO PENDIENTE\n"
+                f"━━━━━━━━━━━━━━━━━━━━━\n"
+                f"🔖 Orden: {numero_orden}\n"
+                f"👤 Cliente ID: {telegram_id}\n"
+                f"⏳ Intento: {intento} de {PAGO_MAX_INTENTOS}\n\n"
+                f"{resumen}\n\n"
+                f"Confirma cuando el cliente haya pagado en caja."
+            ),
+            reply_markup=teclado_confirmar_pago(numero_orden, telegram_id)
+        )
+    else:
+        await context.bot.send_message(
+            chat_id=int(telegram_id),
+            text=(
+                f"Hola! Tu pedido {numero_orden} aun no tiene comprobante de pago. 😊\n\n"
+                f"Por favor enviame la foto del comprobante para procesar tu pedido."
+            )
+        )
+
+    # Programar siguiente recordatorio (auto-referencia correcta)
     context.job_queue.run_once(
         recordatorio_comprobante,
         when=PAGO_RECORDATORIO,
@@ -393,6 +524,15 @@ async def _procesar_tipo_servicio(context, telegram_id: str, tipo_elegido: str,
     numero_orden = pedidos_tmp[telegram_id].get("numero") or generar_numero_orden()
     pedidos_tmp[telegram_id]["numero"] = numero_orden
     pedidos_tmp[telegram_id]["total"]  = get_total(telegram_id)
+
+    # Persistir el pedido en BD ahora que conocemos el tipo.
+    # Esto permite que _restaurar_pedido_tmp() recupere el tipo correcto
+    # si el bot se reinicia antes de que el admin confirme el pago.
+    # INSERT OR IGNORE: si ya existe (reintentos), no genera error ni duplicados.
+    items_actuales = get_carrito(telegram_id)
+    if items_actuales:
+        crear_pedido(telegram_id, items_actuales, tipo_elegido, numero_orden)
+
     print(f"[TIPO] Elegido: {tipo_elegido} — Orden: {numero_orden} — Cliente: {telegram_id}")
     log_accion(telegram_id, "tipo_servicio_elegido",
                {"tipo": tipo_elegido, "numero_orden": numero_orden})
@@ -406,17 +546,15 @@ async def _procesar_tipo_servicio(context, telegram_id: str, tipo_elegido: str,
 
     if tipo_elegido == "bar":
         estados[telegram_id] = "esperando_metodo_pago_bar"
-        await _enviar(MSG_PAGO_BAR)
-    else:
-        # Para llevar y domicilio: solo transferencia bancaria
-        estados[telegram_id] = "esperando_comprobante"
-        await _enviar(DATOS_BANCO)
-        context.job_queue.run_once(
-            recordatorio_comprobante,
-            when=PAGO_ESPERA_INICIAL,
-            data={"telegram_id": telegram_id, "numero_orden": numero_orden, "intento": 1},
-            name=f"recordatorio_{telegram_id}"
+        await _enviar(
+            "¿Cómo deseas pagar? 💳",
+            reply_markup=teclado_metodo_pago_bar()
         )
+    else:
+        # Para llevar y domicilio: solo transferencia bancaria.
+        # cuando el cliente transfiere desde Guayaquil o Produbanco.
+        estados[telegram_id] = "esperando_banco_transferencia"
+        await _enviar(get_opciones_pago_texto(tipo_elegido))
 
 
 # ─────────────────────────────────────────────
@@ -462,30 +600,20 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto_norm    = texto.lower().strip()
 
     # ── DELIVERY: precio enviado por repartidor ───────────────────────────
-    # Este check va ANTES de cualquier otro para que los repartidores
-    # no interfieran con el flujo de clientes.
     manejado = await handle_precio_delivery(
         update, context, estados, pedidos_tmp,
-        enviar_orden_admin_despacho  # ← función inyectada para evitar dependencia circular
+        enviar_orden_admin_despacho
     )
     if manejado:
         return
-    # ── FIN DELIVERY CHECK ────────────────────────────────────────────────
 
-    # ── PRIORIDAD 1: hablar con admin ──────────────────────────────────────
-    if any(f in texto_norm for f in FRASES_ADMIN):
-        await update.message.reply_text(
-            "Con gusto! El administrador se comunicara contigo en breve.")
-        await context.bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
-            text=f"SOLICITUD DE CONTACTO\nCliente ID: {telegram_id} solicita hablar con el administrador."
-        )
-        log_mensaje(telegram_id,
-                    "Ya notifique al administrador. El se comunicara contigo en breve.",
-                    es_bot=True)
+    # ── Estado: despedida — único estado que silencia el bot ─────────────
+    # Cualquier otro estado SIEMPRE pasa por la IA antes de cualquier acción.
+    if estado_actual == "despedida":
+        print(f"[FLUJO] Mensaje ignorado en estado despedida: '{texto[:30]}'")
         return
 
-    # ── PRIORIDAD 2: saludo = nueva sesión ─────────────────────────────────
+    # ── Saludo = nueva sesión ─────────────────────────────────────────────
     if any(texto_norm == s or texto_norm.startswith(s + " ") for s in FRASES_SALUDO):
         nueva_sesion(telegram_id)
         estado_actual = "conversando"
@@ -498,28 +626,81 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         log_mensaje(telegram_id, msg, es_bot=True)
         return
 
-    # ── Estado: evaluando / sugerencias ───────────────────────────────────
+    # ── Solicitud de hablar con admin ─────────────────────────────────────
+    if any(f in texto_norm for f in FRASES_ADMIN):
+        await update.message.reply_text(
+            "Con gusto! El administrador se comunicara contigo en breve.")
+        await context.bot.send_message(
+            chat_id=ADMIN_CHAT_ID,
+            text=f"SOLICITUD DE CONTACTO\nCliente ID: {telegram_id} solicita hablar con el administrador."
+        )
+        log_mensaje(telegram_id,
+                    "Ya notifique al administrador. El se comunicara contigo en breve.",
+                    es_bot=True)
+        return
+
+    # ─────────────────────────────────────────────────────────────────────
+    # ARQUITECTURA IA-FIRST
+    # ─────────────────────────────────────────────────────────────────────
+    # A partir de aquí TODO mensaje pasa por la IA, sin excepción.
+    # El estado actual se inyecta como contexto al prompt para que la IA:
+    #   1. Responda lo que el cliente preguntó, reclamó o corrigió
+    #   2. Recuerde al cliente el paso técnico pendiente al final
+    # Después de la respuesta IA, Python verifica si el mensaje contiene
+    # una selección técnica válida y ejecuta la acción correspondiente.
+    # NUNCA se usan listas de frases hardcodeadas para detectar intenciones
+    # conversacionales — eso es exactamente lo que la IA debe resolver.
+    # ─────────────────────────────────────────────────────────────────────
+
+    # Auto-reset si el cliente escribe después de un pedido completado
+    if estado_actual == "pedido_completo":
+        nueva_sesion(telegram_id)
+        estado_actual = "conversando"
+
+    # ── Actualizar carrito (solo en estados conversacionales) ─────────────
+    ESTADOS_SIN_CARRITO = {"esperando_comprobante", "pago_verificando",
+                           "esperando_ubicacion", "evaluando",
+                           "esperando_confirmacion_pedido"}
+
+    if estado_actual not in ESTADOS_SIN_CARRITO:
+        # Actualizar carrito con el mensaje actual
+        es_solo_sabor = False
+        for sabor in SABORES:
+            variantes = [sabor, sabor.capitalize(), sabor.upper(),
+                         "de " + sabor, "de " + sabor.capitalize()]
+            if texto_norm in variantes:
+                actualizar_sabor(telegram_id, sabor)
+                es_solo_sabor = True
+                break
+
+        # Nota: el carrito se actualiza exclusivamente por sincronizar_carrito_desde_ia()
+        # después de cada respuesta de la IA (arquitectura IA-first).
+        # El bloque de parseo Python fue eliminado para evitar doble escritura.
+
+        # Detectar tipo de servicio mencionado en texto libre
+        if any(p in texto_norm for p in ["a domicilio", "domicilio"]):
+            pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "domicilio"
+        elif any(p in texto_norm for p in ["para llevar", "llevar"]):
+            pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "llevar"
+        elif any(p in texto_norm for p in ["en el bar", "aqui en el bar"]):
+            pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "bar"
+
+    # ── Estado: evaluando ─────────────────────────────────────────────────
     if estado_actual == "evaluando":
         resena       = texto if not any(f in texto_norm for f in FRASES_DESPEDIDA) else ""
         numero_orden = pedidos_tmp.get(telegram_id, {}).get("numero", "")
-        # agregar_resena acepta 2 args (numero_orden, resena)
         if resena and numero_orden:
             agregar_resena(numero_orden, resena)
         cliente = get_or_create_user(telegram_id)
         nombre  = cliente.get("nombre", "")
-        # Despedida con nombre
         if resena:
             msg = (f"Gracias por tu comentario, {nombre}! Nos ayuda mucho a mejorar. "
                    if nombre else "Gracias por tu comentario! Nos ayuda mucho a mejorar. ")
         else:
-            msg = f"Fue un placer atenderte{', ' + nombre if nombre else ''}! "
+            msg = f"Fue un placer atenderte{(', ' + nombre) if nombre else ''}! "
         msg += "Cuando quieras hacer otro pedido escribe /start. Hasta pronto! 🍺"
-        # ── CORRECCIÓN: estado 'despedida' para que 'Gracias' post-despedida no active IA
         estados[telegram_id] = "despedida"
         await update.message.reply_text(msg)
-
-        # ── NUEVO: notificar al admin con evaluación completa si el cliente fue inconforme
-        # La notificación va AQUÍ (después de reseña) y no al presionar el botón inconforme.
         if pedidos_tmp.get(telegram_id, {}).get("inconforme") and numero_orden:
             eval_data = get_evaluacion(numero_orden)
             if eval_data:
@@ -535,231 +716,130 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     f"⭐ Delivery:  {estrellas(eval_data.get('puntuacion_delivery'))}\n\n"
                     f"💬 Comentario: {resena_txt}"
                 )
-                await context.bot.send_message(
-                    chat_id=ADMIN_CHAT_ID, text=texto_eval)
+                await context.bot.send_message(chat_id=ADMIN_CHAT_ID, text=texto_eval)
             pedidos_tmp[telegram_id].pop("inconforme", None)
         return
 
-    # ── Estado: despedida — conversación terminada, no responder más ──────
-    # El cliente puede seguir escribiendo "gracias", "ok", etc. después
-    # de la despedida final. En ese caso el bot simplemente no responde
-    # para no alargar la conversación innecesariamente.
-    # Si escribe algo sustancial (/start lo reinicia correctamente).
-    if estado_actual == "despedida":
-        # Si escribe /start (comandos) el CommandHandler lo maneja aparte.
-        # Aquí solo silenciamos mensajes de texto post-despedida.
-        print(f"[FLUJO] Mensaje ignorado en estado despedida: '{texto[:30]}'")
-        return
+    # ── CAMBIO DE MÉTODO DE PAGO (solo si admin aún no confirmó) ─────────
+    # El cliente puede pedir cambiar la forma de pago mientras el estado sea
+    # "pago_verificando" y el admin no haya presionado "Confirmado" todavía.
+    if estado_actual == "pago_verificando":
+        FRASES_CAMBIO_PAGO = [
+            "transferencia", "pagar con transferencia", "pago con transferencia",
+            "de una", "deuna", "qr", "pagar con qr",
+            "cambiar forma de pago", "cambiar metodo de pago", "cambiar pago",
+            "otra forma de pago", "otro metodo", "cambiar", "pagar diferente",
+            "pagar con otra", "quiero cambiar", "puedo pagar con",
+            "pago por transferencia", "pago por banco",
+        ]
+        tipo_pedido = pedidos_tmp.get(telegram_id, {}).get("tipo", "bar")
+        quiere_cambiar = any(f in texto_norm for f in FRASES_CAMBIO_PAGO)
 
-    # ── Estado: esperando_comprobante ──────────────────────────────────────
-    if estado_actual == "esperando_comprobante":
-        if any(f in texto_norm for f in FRASES_DESPEDIDA):
-            await update.message.reply_text(
-                "Con gusto! Tu orden queda pendiente hasta que nos envies el comprobante. "
-                "Cuando quieras retomarlo escribe /start. Que tengas un buen dia!")
-        else:
-            await update.message.reply_text(
-                "Necesito que me envies la foto del comprobante para continuar. "
-                "Si necesitas ayuda escribe: hablar con el administrador")
-        return
-
-    # ── Estado: esperando_datos_domicilio ──────────────────────────────────
-    if estado_actual == "esperando_datos_domicilio":
-        cliente_actual     = get_or_create_user(telegram_id)
-        direccion_guardada = cliente_actual.get("direccion", "")
-        confirma_misma     = direccion_guardada and any(
-            texto_norm == f or texto_norm.startswith(f) for f in FRASES_CONFIRMACION
-        )
-
-        if confirma_misma:
-            lat_guardada = cliente_actual.get("ubicacion_lat")
-            lon_guardada = cliente_actual.get("ubicacion_lon")
-
-            if lat_guardada and lon_guardada:
-                # Ya tiene dirección Y coordenadas → saltar la ubicación
-                print(f"[DOMICILIO] Usando direccion+ubicacion guardada para {telegram_id}")
-                pedido       = pedidos_tmp.get(telegram_id, {})
-                numero_orden = pedido.get("numero", "S/N")
-                resumen      = get_resumen_carrito(telegram_id, numero_orden)
-                estados[telegram_id] = "pedido_completo"
-                await update.message.reply_text(
-                    "Perfecto! Coordinando tu delivery con la ubicacion guardada. "
-                    "En breve te informamos."
-                )
-                await asignar_delivery(
-                    context          = context,
-                    telegram_cliente = telegram_id,
-                    numero_orden     = numero_orden,
-                    direccion        = direccion_guardada,
-                    lat              = float(lat_guardada),
-                    lon              = float(lon_guardada),
-                    resumen_pedido   = resumen,
-                    estados          = estados,
-                    pedidos_tmp      = pedidos_tmp
-                )
-            else:
-                # Confirmó misma dirección pero no tiene coordenadas → pedir ubicación
-                print(f"[DOMICILIO] Direccion OK pero sin coords, pidiendo ubicacion: {telegram_id}")
-                await update.message.reply_text(MSG_PEDIR_UBICACION)
-                estados[telegram_id] = "esperando_ubicacion"
-        else:
-            # Cliente envió nuevos datos
-            update_user_field(telegram_id, "direccion", texto.strip())
-            update_user_field(telegram_id, "datos_facturacion", texto.strip())
-            # Borrar coordenadas viejas para que las actualice con la nueva ubicación
-            update_user_field(telegram_id, "ubicacion_lat", None)
-            update_user_field(telegram_id, "ubicacion_lon", None)
-            print(f"[DOMICILIO] Datos nuevos guardados para {telegram_id}: {texto[:60]}...")
-            await update.message.reply_text("Datos guardados! " + MSG_PEDIR_UBICACION)
-            estados[telegram_id] = "esperando_ubicacion"
-        return
-
-    # ── Estado: esperando_ubicacion ───────────────────────────────────────
-    if estado_actual == "esperando_ubicacion":
-        await update.message.reply_text(
-            "Por favor comparte tu ubicacion desde Telegram. "
-            "Presiona el clip 📎 -> Ubicacion -> Enviar mi ubicacion actual")
-        return
-
-    # ── Estado: esperando_tipo_servicio ───────────────────────────────────
-    # Los botones inline ya están en el mensaje anterior.
-    # Este bloque es FALLBACK por si el cliente escribe en vez de presionar.
-    if estado_actual == "esperando_tipo_servicio":
-        t            = texto_norm
-        tipo_elegido = None
-
-        if any(p in t for p in ["bar", "aqui", "ahi", "aca", "🍺", "1"]):
-            tipo_elegido = "bar"
-        elif any(p in t for p in ["llevar", "para llevar", "🥡", "2"]):
-            tipo_elegido = "llevar"
-        elif any(p in t for p in ["domicilio", "a domicilio", "🛵", "3"]):
-            tipo_elegido = "domicilio"
-
-        if not tipo_elegido:
-            await update.message.reply_text(
-                "Por favor presiona uno de los botones de arriba para elegir como deseas tu pedido.")
-            return
-
-        # Procesar tipo elegido por texto (misma lógica que el callback inline)
-        await _procesar_tipo_servicio(
-            context, telegram_id, tipo_elegido, reply_target=update.message)
-        return
-
-    # ── Estado: esperando_metodo_pago_bar ─────────────────────────────────
-    if estado_actual == "esperando_metodo_pago_bar":
-        t            = texto_norm
-        numero_orden = pedidos_tmp[telegram_id].get("numero") or generar_numero_orden()
-        pedidos_tmp[telegram_id]["numero"] = numero_orden
-
-        if any(p in t for p in ["efectivo", "1", "pago en efectivo"]):
-            pedidos_tmp[telegram_id]["metodo_pago"] = "efectivo"
-            pedidos_tmp[telegram_id]["total"]       = get_total(telegram_id)
-            estados[telegram_id] = "pedido_completo"
-            await update.message.reply_text(
-                "Perfecto! Acercate a la barra y paga directamente al administrador. "
-                "En cuanto confirme el pago te avisamos cuando tu pedido este listo.")
-            resumen = get_resumen_carrito(telegram_id, numero_orden)
+        if quiere_cambiar and tipo_pedido == "bar":
+            # Cancelar job de recordatorio activo
+            for job in context.job_queue.get_jobs_by_name(f"recordatorio_{telegram_id}"):
+                job.schedule_removal()
+            # Notificar al admin que el cliente canceló ese método
+            numero_orden_cambio = pedidos_tmp.get(telegram_id, {}).get("numero", "S/N")
+            metodo_anterior     = pedidos_tmp.get(telegram_id, {}).get("metodo_pago", "")
             await context.bot.send_message(
                 chat_id=ADMIN_CHAT_ID,
-                text=(f"PAGO EN EFECTIVO\nCliente ID: {telegram_id}\n\n"
-                      f"{resumen}\n\nConfirma cuando el cliente haya pagado en caja."),
-                reply_markup=teclado_confirmar_pago(numero_orden, telegram_id)
+                text=(
+                    f"ℹ️ CAMBIO DE MÉTODO DE PAGO\n"
+                    f"Orden: {numero_orden_cambio}\n"
+                    f"Cliente ID: {telegram_id}\n"
+                    f"El cliente solicitó cambiar el método '{metodo_anterior}'. "
+                    f"NO confirmar el pago anterior."
+                )
             )
-            log_accion(telegram_id, "pedido_efectivo", {"numero_orden": numero_orden})
-
-        elif any(p in t for p in ["transferencia", "2", "banco"]):
-            pedidos_tmp[telegram_id]["metodo_pago"] = "transferencia"
-            estados[telegram_id] = "esperando_comprobante"
-            await update.message.reply_text(DATOS_BANCO)
-            context.job_queue.run_once(
-                recordatorio_comprobante,
-                when=PAGO_ESPERA_INICIAL,
-                data={"telegram_id": telegram_id, "numero_orden": numero_orden, "intento": 1},
-                name=f"recordatorio_{telegram_id}"
-            )
-
-        elif any(p in t for p in ["de una", "deuna", "3", "qr"]):
-            pedidos_tmp[telegram_id]["metodo_pago"] = "deuna"
-            estados[telegram_id] = "esperando_comprobante"
+            # Resetear al estado de elección de método
+            pedidos_tmp[telegram_id]["metodo_pago"] = None
+            estados[telegram_id] = "esperando_metodo_pago_bar"
             await update.message.reply_text(
-                "Perfecto! Escanea el codigo QR del letrero en el mostrador y "
-                "enviame la foto del comprobante cuando hayas pagado.")
-            context.job_queue.run_once(
-                recordatorio_comprobante,
-                when=PAGO_ESPERA_INICIAL,
-                data={"telegram_id": telegram_id, "numero_orden": numero_orden, "intento": 1},
-                name=f"recordatorio_{telegram_id}"
+                "¡Sin problema! Elige cómo prefieres pagar 😊",
+                reply_markup=teclado_metodo_pago_bar()
             )
-        else:
-            await update.message.reply_text(MSG_PAGO_BAR)
-        return
+            log_accion(telegram_id, "cambio_metodo_pago",
+                       {"anterior": metodo_anterior, "orden": numero_orden_cambio})
+            return
+    # ── FIN CAMBIO DE MÉTODO ──────────────────────────────────────────────
 
-    # ── FLUJO NORMAL CON IA ────────────────────────────────────────────────
-
-    # Auto-reset si el cliente escribe después de un pedido completado
-    if estado_actual == "pedido_completo":
-        nueva_sesion(telegram_id)
-        estado_actual = "conversando"
-
-    # Interceptar cierre de pedido ANTES de la IA
-    if not carrito_vacio(telegram_id) and any(f in texto_norm for f in FRASES_CIERRE_PEDIDO):
-        pedidos_tmp.setdefault(telegram_id, {})
-        if not pedidos_tmp[telegram_id].get("numero"):
-            pedidos_tmp[telegram_id]["numero"] = generar_numero_orden()
-        numero_orden = pedidos_tmp[telegram_id]["numero"]
-        resumen      = get_resumen_carrito(telegram_id, numero_orden)
-        estados[telegram_id] = "esperando_tipo_servicio"
-        msg_resumen  = resumen + "\n\n¿Cómo vas a disfrutar tu pedido?"
-        # ── CORRECCIÓN: InlineKeyboard (antes ReplyKeyboard aparecía pegado al teclado) ──
-        await update.message.reply_text(msg_resumen, reply_markup=teclado_tipo_servicio())
-        log_mensaje(telegram_id, msg_resumen, es_bot=True)
-        historiales[telegram_id].append({"role": "user",      "content": texto})
-        historiales[telegram_id].append({"role": "assistant", "content": msg_resumen})
-        return
-
-    # Detectar sabor solo
-    es_solo_sabor = False
-    for sabor in SABORES:
-        variantes = [sabor, sabor.capitalize(), sabor.upper(),
-                     "de " + sabor, "de " + sabor.capitalize()]
-        if texto_norm in variantes:
-            actualizar_sabor(telegram_id, sabor)
-            es_solo_sabor = True
-            break
-
-    if not es_solo_sabor:
-        cantidad_sola = detectar_cantidad_sola(texto)
-        if cantidad_sola is not None:
-            actualizado = actualizar_cantidad_ultimo(telegram_id, cantidad_sola)
-            if actualizado:
-                print(f"[CART] Cantidad sola detectada: {cantidad_sola} → último item actualizado")
+    # ── CONFIRMACIÓN DIRECTA DE DIRECCIÓN GUARDADA — sin llamar a la IA ──────
+    # Cuando el cliente dice "Si", "sí", "la misma", etc. para confirmar la
+    # dirección guardada, el flujo es 100% técnico. Llamar a la IA aquí solo
+    # genera un mensaje confuso. Se intercepta antes de la llamada a Groq.
+    if estado_actual == "esperando_datos_domicilio":
+        cliente_pre  = get_or_create_user(telegram_id)
+        dir_pre      = cliente_pre.get("direccion", "")
+        confirma_pre = dir_pre and any(
+            texto_norm == f or texto_norm.startswith(f) for f in FRASES_CONFIRMACION
+        )
+        if confirma_pre:
+            lat_pre = cliente_pre.get("ubicacion_lat")
+            lon_pre = cliente_pre.get("ubicacion_lon")
+            num_pre = pedidos_tmp.get(telegram_id, {}).get("numero", "S/N")
+            res_pre = get_resumen_carrito(telegram_id, num_pre)
+            estados[telegram_id] = "pedido_completo"
+            if lat_pre and lon_pre:
+                print(f"[DOMICILIO] Confirmación directa — usando dirección guardada para {telegram_id}")
+                await asignar_delivery(
+                    context=context, telegram_cliente=telegram_id,
+                    numero_orden=num_pre, direccion=dir_pre,
+                    lat=float(lat_pre), lon=float(lon_pre),
+                    resumen_pedido=res_pre, estados=estados, pedidos_tmp=pedidos_tmp
+                )
             else:
-                agregar_desde_mensaje(telegram_id, texto)
-        else:
-            # ── CORRECCIÓN: usar contexto del último mensaje del bot ──────────
-            # Detecta pedidos shorthand tipo "1 de mango y 2 de mora" cuando
-            # el bot previamente preguntó por sabores de un producto específico.
-            ultimo_bot = (historiales[telegram_id][-1]["content"]
-                          if historiales.get(telegram_id) else "")
-            agregar_desde_mensaje_con_contexto(telegram_id, texto, ultimo_bot)
-
+                await update.message.reply_text(MSG_PEDIR_UBICACION)
+                estados[telegram_id] = "esperando_ubicacion"
+            return  # ← sin llamar a la IA
+    # ── FIN CONFIRMACIÓN DIRECTA ──────────────────────────────────────────
     numero_orden_actual = pedidos_tmp.get(telegram_id, {}).get("numero", "")
     contexto_carrito    = get_contexto_para_ia(telegram_id, numero_orden_actual)
     cliente             = get_or_create_user(telegram_id, user.first_name)
-    respuesta           = chat_with_ai(texto, historiales[telegram_id],
-                                       dict(cliente), contexto_carrito)
+    respuesta           = chat_with_ai(
+        texto,
+        historiales[telegram_id],
+        dict(cliente),
+        contexto_carrito,
+        estado=estado_actual          # ← contexto de estado para la IA
+    )
 
     historiales[telegram_id].append({"role": "user",      "content": texto})
     historiales[telegram_id].append({"role": "assistant", "content": respuesta})
     log_mensaje(telegram_id, respuesta, es_bot=True)
 
-    texto_lower = texto.lower()
-    if any(p in texto_lower for p in ["a domicilio", "domicilio"]):
-        pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "domicilio"
-    elif any(p in texto_lower for p in ["para llevar", "llevar"]):
-        pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "llevar"
-    elif any(p in texto_lower for p in ["en el bar", "aqui en el bar"]):
-        pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "bar"
+    # ── RESUMEN FINAL: IA generó el PASO 5 — reconstruir carrito y mostrar botón ──
+    # La IA es la única fuente de verdad. Cuando genera el resumen, reconstruimos
+    # el carrito desde él (parsear_resumen_y_construir_carrito) para garantizar
+    # que lo que el cliente confirma coincide exactamente con lo que verá en el carrito.
+    if "RESUMEN DE TU PEDIDO" in respuesta.upper():
+        numero_orden_resumen = pedidos_tmp.get(telegram_id, {}).get("numero") or generar_numero_orden()
+        pedidos_tmp.setdefault(telegram_id, {})["numero"] = numero_orden_resumen
+        parsear_resumen_y_construir_carrito(telegram_id, respuesta)
+        estados[telegram_id] = "esperando_confirmacion_pedido"
+        # _send_safe: el resumen llega después de esperar el rate-limit de Groq (hasta 40s),
+        # lo que puede cerrar la conexión TCP con Telegram. Se reintenta hasta 3 veces.
+        await _send_safe(update.message.reply_text(
+            respuesta,
+            reply_markup=teclado_acepto_pedido(numero_orden_resumen, telegram_id)
+        ))
+        return
+    # ── FIN RESUMEN FINAL ─────────────────────────────────────────────────
+
+    # ── SINCRONIZAR CARRITO CON LO QUE LA IA CONFIRMÓ ────────────────────
+    # La IA es la fuente de verdad. Si confirmó "Listo! Nx [producto] anotado",
+    # el carrito debe coincidir exactamente con eso, independientemente de cómo
+    # el cliente expresó el pedido (correcciones, alias, cambios, etc).
+    # Solo aplicar cuando estamos en estados conversacionales (tomando el pedido).
+    if estado_actual not in {"esperando_tipo_servicio", "esperando_metodo_pago_bar",
+                             "esperando_banco_transferencia", "esperando_comprobante",
+                             "pago_verificando", "esperando_datos_domicilio",
+                             "esperando_ubicacion", "evaluando", "pedido_completo",
+                             "esperando_confirmacion_pedido"}:
+        _confirmaciones = parsear_confirmaciones_ia(respuesta)
+        if _confirmaciones:
+            sincronizar_carrito_desde_ia(telegram_id, _confirmaciones)
+    # ── FIN SINCRONIZACIÓN ────────────────────────────────────────────────
 
     await update.message.reply_text(respuesta)
 
@@ -773,6 +853,197 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             print(f"[IMAGEN] Error al enviar: {e}")
 
+    # ─────────────────────────────────────────────────────────────────────
+    # POST-IA: acciones técnicas según estado
+    # La IA ya respondió. Ahora Python verifica si el mensaje contiene
+    # una selección técnica válida para avanzar en el flujo.
+    # Si el cliente preguntó o reclamó, la IA lo atendió arriba y estos
+    # bloques no disparan nada (no hay selección válida que procesar).
+    # ─────────────────────────────────────────────────────────────────────
+
+    # ── POST-IA: esperando tipo de servicio ───────────────────────────────
+    if estado_actual == "esperando_tipo_servicio":
+        tipo_elegido = None
+        if any(p in texto_norm for p in ["en el bar", "aqui", "ahi", "aca", "🍺"]) or texto_norm == "1":
+            tipo_elegido = "bar"
+        elif any(p in texto_norm for p in ["para llevar", "llevar", "🥡"]) or texto_norm == "2":
+            tipo_elegido = "llevar"
+        elif any(p in texto_norm for p in ["a domicilio", "domicilio", "🛵"]) or texto_norm == "3":
+            tipo_elegido = "domicilio"
+
+        if tipo_elegido:
+            await _procesar_tipo_servicio(context, telegram_id, tipo_elegido)
+        else:
+            # No hubo selección válida → re-mostrar resumen + botones
+            if not carrito_vacio(telegram_id):
+                resumen = get_resumen_carrito(telegram_id, numero_orden_actual)
+                await update.message.reply_text(
+                    resumen + "\n\n¿Cómo vas a disfrutar tu pedido?",
+                    reply_markup=teclado_tipo_servicio()
+                )
+        return
+
+    # ── POST-IA: esperando método de pago (bar) ───────────────────────────
+    # Fallback: el cliente escribió el método en texto en vez de presionar el botón.
+    # El flujo principal pasa por handle_botones (metodo_pago_bar|{metodo}).
+    if estado_actual == "esperando_metodo_pago_bar":
+        numero_orden = pedidos_tmp[telegram_id].get("numero") or generar_numero_orden()
+        pedidos_tmp[telegram_id]["numero"] = numero_orden
+        metodo = None
+        if any(p in texto_norm for p in ["efectivo"]) or texto_norm == "1":
+            metodo = "efectivo"
+        elif any(p in texto_norm for p in ["transferencia", "banco"]) or texto_norm == "2":
+            metodo = "transferencia"
+        elif any(p in texto_norm for p in ["de una", "deuna", "qr"]) or texto_norm == "3":
+            metodo = "deuna"
+
+        if metodo == "efectivo":
+            pedidos_tmp[telegram_id]["metodo_pago"] = "efectivo"
+            total = get_total(telegram_id)
+            pedidos_tmp[telegram_id]["total"] = total
+            registrar_pago(numero_orden, "efectivo", total)
+            resumen = get_resumen_carrito(telegram_id, numero_orden)
+            await context.bot.send_message(
+                chat_id=ADMIN_CHAT_ID,
+                text=(
+                    f"💵 PAGO EN EFECTIVO\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"👤 Cliente ID: {telegram_id}\n\n"
+                    f"{resumen}\n\n"
+                    f"Confirma cuando el cliente haya pagado en caja."
+                ),
+                reply_markup=teclado_confirmar_pago(numero_orden, telegram_id)
+            )
+            await update.message.reply_text(
+                "Por favor acércate a la barra y paga al administrador. 😊\n\n"
+                "En cuanto confirme tu pago, ¡empezamos a preparar tu pedido!"
+            )
+            estados[telegram_id] = "pago_verificando"
+            context.job_queue.run_once(
+                recordatorio_comprobante,
+                when=PAGO_ESPERA_INICIAL,
+                data={"telegram_id": telegram_id, "numero_orden": numero_orden, "intento": 1},
+                name=f"recordatorio_{telegram_id}"
+            )
+            log_accion(telegram_id, "pedido_efectivo", {"numero_orden": numero_orden})
+
+        elif metodo == "transferencia":
+            pedidos_tmp[telegram_id]["metodo_pago"] = "transferencia"
+            # Preguntar banco — el sistema envía datos exactos según el banco elegido
+            estados[telegram_id] = "esperando_banco_transferencia"
+            await update.message.reply_text(get_opciones_pago_texto('bar'))
+
+        elif metodo == "deuna":
+            pedidos_tmp[telegram_id]["metodo_pago"] = "deuna"
+            estados[telegram_id] = "esperando_comprobante"
+            await update.message.reply_text(
+                "Perfecto! Escanea el código QR del letrero en el mostrador y "
+                "envíame la foto del comprobante cuando hayas pagado. 📱"
+            )
+            context.job_queue.run_once(
+                recordatorio_comprobante,
+                when=PAGO_ESPERA_INICIAL,
+                data={"telegram_id": telegram_id, "numero_orden": numero_orden, "intento": 1},
+                name=f"recordatorio_{telegram_id}"
+            )
+
+        elif metodo is None:
+            # El cliente preguntó o escribió algo diferente — la IA ya respondió.
+            # Re-mostrar los botones para que pueda elegir.
+            await update.message.reply_text(
+                "¿Cómo deseas pagar? 💳",
+                reply_markup=teclado_metodo_pago_bar()
+            )
+        return
+
+    # ── POST-IA: esperando banco para transferencia ───────────────────────
+    if estado_actual == "esperando_banco_transferencia":
+        # Detectar el banco que menciona el cliente
+        banco = None
+        if any(p in texto_norm for p in ["pichincha", "bp", "banco p"]):
+            banco = "pichincha"
+        elif any(p in texto_norm for p in ["guayaquil", "bg", "b. guayaquil", "bguayaquil"]):
+            banco = "guayaquil"
+        elif any(p in texto_norm for p in ["produbanco", "produ", "produc"]):
+            banco = "produbanco"
+
+        if banco:
+            # Banco identificado → enviar datos correctos (con o sin cédula)
+            tipo_servicio = pedidos_tmp.get(telegram_id, {}).get("tipo", "bar")
+            datos_banco   = get_instrucciones_pago(tipo_servicio, "transferencia", banco)
+
+            estados[telegram_id] = "esperando_comprobante"
+            await update.message.reply_text(datos_banco, parse_mode="Markdown")
+
+            # Lanzar recordatorio de comprobante
+            numero_orden = pedidos_tmp[telegram_id].get("numero") or generar_numero_orden()
+            pedidos_tmp[telegram_id]["numero"] = numero_orden
+            context.job_queue.run_once(
+                recordatorio_comprobante,
+                when=PAGO_ESPERA_INICIAL,
+                data={"telegram_id": telegram_id, "numero_orden": numero_orden,
+                      "intento": 1},
+                name=f"recordatorio_{telegram_id}"
+            )
+            log_accion(telegram_id, "banco_seleccionado",
+                       {"banco": banco, "tipo": tipo_servicio})
+        # Si banco es None → el cliente preguntó algo o no especificó el banco.
+        # La IA ya respondió arriba (con ESTADO_CONTEXTOS "esperando_banco_transferencia")
+        # y le recordó que mencione su banco. No hacer nada más aquí.
+        return
+    
+    # ── POST-IA: esperando comprobante ────────────────────────────────────
+    # La IA respondió y recordó al cliente enviar la foto.
+    # El job de recordatorio automático sigue activo. No hay acción extra.
+    if estado_actual == "esperando_comprobante":
+        return
+
+    # ── POST-IA: esperando datos de domicilio ─────────────────────────────
+    if estado_actual == "esperando_datos_domicilio":
+        cliente_actual     = get_or_create_user(telegram_id)
+        direccion_guardada = cliente_actual.get("direccion", "")
+        confirma_misma     = direccion_guardada and any(
+            texto_norm == f or texto_norm.startswith(f) for f in FRASES_CONFIRMACION
+        )
+        if confirma_misma:
+            lat_guardada = cliente_actual.get("ubicacion_lat")
+            lon_guardada = cliente_actual.get("ubicacion_lon")
+            if lat_guardada and lon_guardada:
+                print(f"[DOMICILIO] Usando direccion+ubicacion guardada para {telegram_id}")
+                pedido       = pedidos_tmp.get(telegram_id, {})
+                numero_orden = pedido.get("numero", "S/N")
+                resumen      = get_resumen_carrito(telegram_id, numero_orden)
+                estados[telegram_id] = "pedido_completo"
+                await asignar_delivery(
+                    context=context, telegram_cliente=telegram_id,
+                    numero_orden=numero_orden, direccion=direccion_guardada,
+                    lat=float(lat_guardada), lon=float(lon_guardada),
+                    resumen_pedido=resumen, estados=estados, pedidos_tmp=pedidos_tmp
+                )
+            else:
+                await update.message.reply_text(MSG_PEDIR_UBICACION)
+                estados[telegram_id] = "esperando_ubicacion"
+        else:
+            # Heurística: si el texto tiene suficiente contenido y no es una pregunta,
+            # asumir que son datos de entrega y guardarlos
+            es_datos = (len(texto.strip()) >= 15 and
+                        not any(p in texto_norm for p in ["?", "como", "cuando", "donde", "que"]))
+            if es_datos:
+                update_user_field(telegram_id, "direccion", texto.strip())
+                update_user_field(telegram_id, "datos_facturacion", texto.strip())
+                update_user_field(telegram_id, "ubicacion_lat", None)
+                update_user_field(telegram_id, "ubicacion_lon", None)
+                print(f"[DOMICILIO] Datos nuevos guardados: {telegram_id}: {texto[:60]}...")
+                await update.message.reply_text(MSG_PEDIR_UBICACION)
+                estados[telegram_id] = "esperando_ubicacion"
+            # Si era una pregunta, la IA ya respondió arriba. No hacer nada más.
+        return
+
+    # ── POST-IA: esperando ubicación GPS ─────────────────────────────────
+    # La IA respondió y recordó cómo compartir la ubicación.
+    # No hay acción técnica hasta recibir mensaje tipo LOCATION.
+    if estado_actual == "esperando_ubicacion":
+        return
 
 async def handle_foto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user        = update.effective_user
@@ -868,6 +1139,34 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await handle_admin_callback(update, context)
         return
 
+    # Reportes
+    if query.data.startswith("rpt_"):
+        await handle_reportes_callback(update, context)
+        return
+
+    # ── Confirmar pedido (cliente presiona "✅ Confirmar pedido") ──────────
+    if query.data.startswith("pedido_aceptado|"):
+        partes_pa    = query.data.split("|")
+        numero_orden_pa  = partes_pa[1]
+        telegram_id_pa   = partes_pa[2]
+        estados[telegram_id_pa] = "esperando_tipo_servicio"
+        try:
+            await query.edit_message_reply_markup(reply_markup=None)
+            await query.edit_message_text(
+                text=(query.message.text or "") + "\n\n✅ Pedido confirmado"
+            )
+        except Exception as e:
+            print(f"[PEDIDO_ACEPTADO] Error editando mensaje: {e}")
+        await context.bot.send_message(
+            chat_id=int(telegram_id_pa),
+            text="Perfecto! ¿Cómo vas a disfrutar tu pedido? 😊",
+            reply_markup=teclado_tipo_servicio()
+        )
+        log_accion(telegram_id_pa, "pedido_confirmado_cliente",
+                   {"numero_orden": numero_orden_pa})
+        return
+    # ── FIN pedido_aceptado ────────────────────────────────────────────────
+
     # ── Tipo de servicio (cliente presiona botón inline) ──────────────────
     # CORRECCIÓN: antes era ReplyKeyboard (texto), ahora es callback inline.
     # Esto es lo que faltaba para que el flujo domicilio continuara correctamente.
@@ -888,6 +1187,95 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _procesar_tipo_servicio(context, telegram_id_ts, tipo_elegido)
         return
     # ── FIN tipo_servicio ─────────────────────────────────────────────────
+
+    # ── Método de pago en el bar (cliente presiona botón inline) ─────────
+    if query.data.startswith("metodo_pago_bar|"):
+        telegram_id_mp = str(query.from_user.id)
+        metodo_elegido = query.data.split("|")[1]  # efectivo / transferencia / deuna
+        print(f"[CALLBACK metodo_pago_bar] {metodo_elegido} — cliente: {telegram_id_mp}")
+
+        # Confirmar selección editando el mensaje de botones
+        textos_metodo = {
+            "efectivo":      "💵 Efectivo",
+            "transferencia": "🏦 Transferencia bancaria",
+            "deuna":         "📱 De Una! (QR Pichincha)",
+        }
+        try:
+            await query.edit_message_reply_markup(reply_markup=None)
+            await query.edit_message_text(
+                text=(query.message.text or "") + f"\n\n✅ Elegiste: {textos_metodo.get(metodo_elegido, metodo_elegido)}"
+            )
+        except Exception as e:
+            print(f"[METODO_PAGO] Error editando mensaje: {e}")
+
+        pedidos_tmp.setdefault(telegram_id_mp, {})
+        numero_orden = pedidos_tmp[telegram_id_mp].get("numero") or generar_numero_orden()
+        pedidos_tmp[telegram_id_mp]["numero"] = numero_orden
+
+        if metodo_elegido == "efectivo":
+            pedidos_tmp[telegram_id_mp]["metodo_pago"] = "efectivo"
+            total = get_total(telegram_id_mp)
+            pedidos_tmp[telegram_id_mp]["total"] = total
+            registrar_pago(numero_orden, "efectivo", total)
+            resumen = get_resumen_carrito(telegram_id_mp, numero_orden)
+            await context.bot.send_message(
+                chat_id=ADMIN_CHAT_ID,
+                text=(
+                    f"💵 PAGO EN EFECTIVO\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"👤 Cliente ID: {telegram_id_mp}\n\n"
+                    f"{resumen}\n\n"
+                    f"Confirma cuando el cliente haya pagado en caja."
+                ),
+                reply_markup=teclado_confirmar_pago(numero_orden, telegram_id_mp)
+            )
+            await context.bot.send_message(
+                chat_id=int(telegram_id_mp),
+                text=(
+                    "Por favor acércate a la barra y paga al administrador. 😊\n\n"
+                    "En cuanto confirme tu pago, ¡empezamos a preparar tu pedido!"
+                )
+            )
+            estados[telegram_id_mp] = "pago_verificando"
+            context.job_queue.run_once(
+                recordatorio_comprobante,
+                when=PAGO_ESPERA_INICIAL,
+                data={"telegram_id": telegram_id_mp, "numero_orden": numero_orden, "intento": 1},
+                name=f"recordatorio_{telegram_id_mp}"
+            )
+            log_accion(telegram_id_mp, "pedido_efectivo", {"numero_orden": numero_orden})
+
+        elif metodo_elegido == "transferencia":
+            pedidos_tmp[telegram_id_mp]["metodo_pago"] = "transferencia"
+            estados[telegram_id_mp] = "esperando_banco_transferencia"
+            await context.bot.send_message(
+                chat_id=int(telegram_id_mp),
+                text=(
+                    "Perfecto, pagas por transferencia bancaria. 😊\n\n"
+                    "¿Desde qué banco vas a transferir?\n"
+                    "(Aceptamos: Banco Pichincha, Banco Guayaquil, Produbanco)"
+                )
+            )
+
+        elif metodo_elegido == "deuna":
+            pedidos_tmp[telegram_id_mp]["metodo_pago"] = "deuna"
+            estados[telegram_id_mp] = "esperando_comprobante"
+            await context.bot.send_message(
+                chat_id=int(telegram_id_mp),
+                text=(
+                    "Perfecto! Escanea el código QR del letrero en el mostrador "
+                    "y envíame la foto del comprobante cuando hayas pagado. 📱"
+                )
+            )
+            context.job_queue.run_once(
+                recordatorio_comprobante,
+                when=PAGO_ESPERA_INICIAL,
+                data={"telegram_id": telegram_id_mp, "numero_orden": numero_orden, "intento": 1},
+                name=f"recordatorio_{telegram_id_mp}"
+            )
+            log_accion(telegram_id_mp, "pedido_deuna", {"numero_orden": numero_orden})
+        return
+    # ── FIN metodo_pago_bar ───────────────────────────────────────────────
 
     partes           = query.data.split("|")
     accion           = partes[0]
@@ -1001,12 +1389,6 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if accion == "pago_ok":
         confirmar_pago(numero_orden, str(query.from_user.id))
         log_accion(quien_presiona, "pago_confirmado", {"numero_orden": numero_orden})
-        # ── DEBUG LOG: trazar el flujo post-pago ───────────────────────────
-        tipo_debug = pedidos_tmp.get(telegram_cliente, {}).get("tipo", "NO_ENCONTRADO")
-        print(f"[PAGO_OK] Orden: {numero_orden} | Cliente: {telegram_cliente} "
-              f"| Tipo: {tipo_debug} | Quien presionó: {quien_presiona}")
-        print(f"[PAGO_OK] pedidos_tmp keys: {list(pedidos_tmp.keys())}")
-        # ── FIN DEBUG ──────────────────────────────────────────────────────
         try:
             await query.edit_message_caption(
                 caption=(query.message.caption or "") + "\n\nPAGO CONFIRMADO")
@@ -1017,15 +1399,13 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
             except Exception:
                 pass
         if telegram_cliente:
+            _restaurar_pedido_tmp(telegram_cliente, numero_orden)
             tipo = pedidos_tmp.get(telegram_cliente, {}).get("tipo", "bar")
-            print(f"[PAGO_OK] Procesando tipo='{tipo}' para cliente {telegram_cliente}")
             if tipo == "domicilio":
-                print(f"[PAGO_OK] → Iniciando flujo domicilio para {telegram_cliente}")
                 await context.bot.send_message(
                     chat_id=int(telegram_cliente),
                     text="Pago confirmado! Ahora necesito coordinar tu entrega.")
                 await solicitar_datos_domicilio(context, telegram_cliente)
-                print(f"[PAGO_OK] → solicitar_datos_domicilio enviado OK")
             else:
                 estados[telegram_cliente] = "pedido_completo"
                 await context.bot.send_message(
@@ -1034,7 +1414,7 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await enviar_orden_admin_despacho(
                     context, telegram_cliente, numero_orden, tipo)
         else:
-            print(f"[PAGO_OK] ERROR: telegram_cliente es None para orden {numero_orden}")
+            print(f"[PAGO_OK] telegram_cliente es None para orden {numero_orden}")
 
     elif accion == "pago_error":
         rechazar_pago(numero_orden)
@@ -1066,6 +1446,8 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
             job.schedule_removal()
 
         if telegram_cliente:
+            # ── BUG #6: recuperar desde BD si pedidos_tmp fue borrado al reiniciar
+            _restaurar_pedido_tmp(telegram_cliente, numero_orden)
             pedidos_tmp.get(telegram_cliente, {})["estado"] = "despachado"
             tipo         = pedidos_tmp.get(telegram_cliente, {}).get("tipo", "bar")
             cliente_data = get_or_create_user(telegram_cliente, "")
@@ -1095,15 +1477,80 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ─────────────────────────────────────────────
+# HELPER — ENVÍO CON REINTENTO POR TIMEOUT
+# ─────────────────────────────────────────────
+
+import asyncio
+from telegram.error import TimedOut as TelegramTimedOut, NetworkError
+
+async def _send_safe(coro, intentos: int = 3, espera: float = 3.0):
+    """
+    Ejecuta una coroutine de envío a Telegram con reintentos automáticos.
+    Cubre el caso donde Groq demora (429) y la conexión TCP con Telegram
+    se cierra por inactividad, causando ConnectTimeout / TimedOut.
+
+    Uso: en lugar de `await update.message.reply_text(...)`,
+         usar `await _send_safe(update.message.reply_text(...))`.
+
+    Se llama en los puntos críticos donde el timeout es más probable:
+    envío del RESUMEN FINAL y envío del botón de confirmar pedido.
+    Para el resto de mensajes se usa reply_text directamente (más rápido).
+    """
+    for intento in range(1, intentos + 1):
+        try:
+            return await coro
+        except (TelegramTimedOut, NetworkError) as e:
+            if intento == intentos:
+                print(f"[SEND_SAFE] Falló tras {intentos} intentos: {e}")
+                raise
+            print(f"[SEND_SAFE] Timeout en intento {intento}/{intentos}, "
+                  f"reintentando en {espera}s...")
+            await asyncio.sleep(espera)
+
+
+# ─────────────────────────────────────────────
+# ERROR HANDLER GLOBAL
+# ─────────────────────────────────────────────
+
+async def error_handler(update: object, context: ContextTypes.DEFAULT_TYPE):
+    """
+    Captura excepciones no manejadas para que no corten el polling.
+    Los ConnectTimeout/TimedOut que llegan aquí son casos donde
+    _send_safe ya agotó sus reintentos, o mensajes no críticos que fallaron.
+    """
+    err = context.error
+    if isinstance(err, (TelegramTimedOut, NetworkError)):
+        print(f"[ERROR HANDLER] Timeout de red (no crítico): {err}")
+        # No hacer nada — el usuario puede reenviar su mensaje
+        return
+    # Para otros errores, loguear con detalle
+    import traceback
+    print(f"[ERROR HANDLER] Error inesperado: {err}")
+    traceback.print_exception(type(err), err, err.__traceback__)
+
+
+# ─────────────────────────────────────────────
 # PUNTO DE ENTRADA
 # ─────────────────────────────────────────────
 
 def main():
     init_database()
-    app = ApplicationBuilder().token(TELEGRAM_TOKEN).build()
+    # Timeouts aumentados para tolerar las demoras del rate limit de Groq (429).
+    # El default de python-telegram-bot es 5s — insuficiente cuando Groq
+    # tarda 15-40 segundos en responder por límite de tokens/minuto.
+    app = (ApplicationBuilder()
+           .token(TELEGRAM_TOKEN)
+           .connect_timeout(45.0)   # tiempo para establecer conexión TCP
+           .read_timeout(45.0)      # tiempo de espera de respuesta del servidor
+           .write_timeout(45.0)     # tiempo para enviar la petición completa
+           .pool_timeout(45.0)      # tiempo de espera en el pool de conexiones
+           .build())
     notif.set_bot(app)
+    app.add_error_handler(error_handler)
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("admin", handle_admin_command))
+    app.add_handler(CommandHandler("cancelar", handle_cancelar_command))
+    app.add_handler(CommandHandler("reportes", handle_reportes_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_texto))
     app.add_handler(MessageHandler(filters.PHOTO, handle_foto))
     app.add_handler(MessageHandler(filters.LOCATION, handle_ubicacion))

@@ -19,9 +19,6 @@ def init_database():
     conn = get_connection()
     c = conn.cursor()
 
-    # ── TABLAS EXISTENTES ──────────────────────────────────────────────────────
-
-    # Usuarios (nunca se eliminan, solo se desactivan)
     c.execute('''CREATE TABLE IF NOT EXISTS usuarios (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         telegram_id TEXT UNIQUE NOT NULL,
@@ -37,7 +34,6 @@ def init_database():
         datos_facturacion TEXT DEFAULT '{}'
     )''')
 
-    # Pedidos
     c.execute('''CREATE TABLE IF NOT EXISTS pedidos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         numero_orden TEXT UNIQUE,
@@ -56,7 +52,6 @@ def init_database():
         fecha_entrega TEXT
     )''')
 
-    # Conversaciones completas para auditoría
     c.execute('''CREATE TABLE IF NOT EXISTS conversaciones (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         telegram_id TEXT,
@@ -66,7 +61,6 @@ def init_database():
         timestamp TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
-    # Evaluaciones de clientes
     c.execute('''CREATE TABLE IF NOT EXISTS evaluaciones (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         numero_orden TEXT,
@@ -78,7 +72,6 @@ def init_database():
         timestamp TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
-    # Pagos
     c.execute('''CREATE TABLE IF NOT EXISTS pagos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         numero_orden TEXT,
@@ -90,7 +83,6 @@ def init_database():
         timestamp TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
-    # Auditoría de acciones sensibles — nunca se borra
     c.execute('''CREATE TABLE IF NOT EXISTS auditoria (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         telegram_id TEXT,
@@ -100,7 +92,6 @@ def init_database():
         timestamp TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
-    # Control de rate limiting (anti-spam)
     c.execute('''CREATE TABLE IF NOT EXISTS rate_limit (
         telegram_id TEXT PRIMARY KEY,
         contador INTEGER DEFAULT 0,
@@ -108,11 +99,6 @@ def init_database():
         bloqueado_hasta TEXT
     )''')
 
-    # ── TABLAS NUEVAS ──────────────────────────────────────────────────────────
-
-    # Horarios del local — editables por admin desde Telegram sin tocar código.
-    # Se inicializan con los horarios actuales del negocio.
-    # dias válidos: lunes, martes, miercoles, jueves, viernes, sabado, domingo, feriado
     c.execute('''CREATE TABLE IF NOT EXISTS horarios (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         dia TEXT UNIQUE NOT NULL,
@@ -123,8 +109,6 @@ def init_database():
         fecha_modificacion TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
-    # Repartidores — registro de delivery disponibles para asignación.
-    # Complementa la tabla usuarios (misma persona, datos adicionales de delivery).
     c.execute('''CREATE TABLE IF NOT EXISTS repartidores (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         telegram_id TEXT UNIQUE NOT NULL,
@@ -136,8 +120,6 @@ def init_database():
         fecha_registro TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
-    # Entregas — seguimiento detallado de cada entrega a domicilio.
-    # Se crea una fila por cada pedido de tipo domicilio confirmado.
     c.execute('''CREATE TABLE IF NOT EXISTS entregas (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         numero_orden TEXT UNIQUE NOT NULL,
@@ -151,8 +133,6 @@ def init_database():
         fecha_entrega TEXT
     )''')
 
-    # Productos config — permite al admin cambiar precios y descripciones
-    # sin tocar el código. Se sincroniza con menu.json al iniciar.
     c.execute('''CREATE TABLE IF NOT EXISTS productos_config (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         codigo TEXT UNIQUE NOT NULL,
@@ -165,21 +145,255 @@ def init_database():
         fecha_modificacion TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
+    # Sabores gestionables por el admin desde el panel (granizados, jugos, batidos).
+    # UNIQUE(categoria, sabor) impide duplicados. Se inactivan en lugar de borrarse.
+    c.execute('''CREATE TABLE IF NOT EXISTS sabores_config (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        categoria TEXT NOT NULL,
+        sabor TEXT NOT NULL,
+        activo INTEGER DEFAULT 1,
+        modificado_por TEXT,
+        fecha_modificacion TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(categoria, sabor)
+    )''')
+
+    # Múltiples direcciones de entrega por cliente.
+    # Cada cliente puede tener Dirección 1, Dirección 2, etc.
+    # Nunca se borran — se desactivan con activo=0.
+    # El GPS se guarda la primera vez que el cliente comparte ubicación
+    # para esa dirección, y se reutiliza en pedidos futuros.
+    c.execute('''CREATE TABLE IF NOT EXISTS direcciones_clientes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        telegram_id TEXT NOT NULL,
+        numero INTEGER NOT NULL,
+        nombre TEXT,
+        direccion TEXT NOT NULL,
+        ubicacion_lat REAL,
+        ubicacion_lon REAL,
+        activo INTEGER DEFAULT 1,
+        fecha_registro TEXT DEFAULT CURRENT_TIMESTAMP
+    )''')
+
     conn.commit()
 
-    # Insertar horarios por defecto si la tabla está vacía
+    _migrar_columnas(conn)
+    conn.commit()
+
     _inicializar_horarios(c, conn)
+    _inicializar_sabores(c, conn)
 
     conn.close()
-    print('✅ Base de datos inicializada correctamente')
+
+    _auto_sincronizar_productos()
+
+    print('Base de datos inicializada correctamente')
+
+
+def _migrar_columnas(conn):
+    migraciones = [
+        "ALTER TABLE usuarios ADD COLUMN telefono TEXT",
+        "ALTER TABLE productos_config ADD COLUMN costo_produccion REAL DEFAULT 0",
+        "ALTER TABLE productos_config ADD COLUMN tiempo_preparacion INTEGER DEFAULT 0",
+        "ALTER TABLE productos_config ADD COLUMN imagen_path TEXT",
+        # grupo identifica la sección del menú (ej: micheladas_clasicas, micheladas_especiales).
+        # Permite agrupar y ordenar el menú sin depender del menu.json.
+        "ALTER TABLE productos_config ADD COLUMN grupo TEXT",
+    ]
+    for sql in migraciones:
+        try:
+            conn.execute(sql)
+        except Exception:
+            pass
+    # Asignar grupo a productos existentes que aún no lo tengan.
+    # Esto cubre la transición: BDs que se crearon antes de este campo.
+    _backfill_grupos(conn)
+
+
+def _backfill_grupos(conn):
+    """
+    Rellena la columna 'grupo' en registros que ya existen en la BD
+    pero fueron creados antes de que el campo existiera.
+    Usa el campo 'codigo' para deducir el grupo correcto.
+    Solo actualiza filas donde grupo IS NULL.
+    """
+    mapa = {
+        "mic_trad_pq":    "micheladas_clasicas",
+        "mic_trad_gr":    "micheladas_clasicas",
+        "mic_sin_alc":    "micheladas_clasicas",
+        "mic_rusa":       "micheladas_especiales",
+        "mic_glacial":    "micheladas_especiales",
+        "mic_luna_azul":  "micheladas_especiales",
+        "mic_luna_morada":"micheladas_especiales",
+        "gran_pq":        "granizados",
+        "gran_md":        "granizados",
+        "gran_gr":        "granizados",
+        "jugo_nat":       "jugos",
+        "batido_leche":   "batidos",
+        "batido_yogurt":  "batidos",
+        "cafe":           "bebidas_calientes",
+        "te":             "bebidas_calientes",
+        "chocolate":      "bebidas_calientes",
+        "emp_pollo":      "empanadas",
+        "emp_carne":      "empanadas",
+        "emp_hawaiana":   "empanadas",
+        "emp_queso":      "empanadas",
+        "tos_jamon":      "tostadas",
+        "tos_queso":      "tostadas",
+        "tos_mixta":      "tostadas",
+    }
+    for codigo, grupo in mapa.items():
+        try:
+            conn.execute(
+                "UPDATE productos_config SET grupo=? WHERE codigo=? AND (grupo IS NULL OR grupo='')",
+                (grupo, codigo)
+            )
+        except Exception:
+            pass
+    conn.commit()
+
+
+def _auto_sincronizar_productos():
+    """
+    Si la tabla productos_config está vacía, la puebla con los datos
+    hardcodeados en Python. Ya no depende de menu.json.
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT COUNT(*) as total FROM productos_config")
+    total = c.fetchone()["total"]
+    conn.close()
+    if total == 0:
+        _inicializar_productos_default()
+
+
+# ─────────────────────────────────────────────
+# DATOS MAESTROS DEL MENÚ — fuente única de verdad
+# ─────────────────────────────────────────────
+_PRODUCTOS_DEFAULT = [
+    # (codigo, nombre, precio, descripcion, categoria, grupo, imagen_path)
+    # ── Micheladas Clásicas ────────────────────────────────────────────────
+    ("mic_trad_pq",    "Michelada Tradicional Pequeña", 3.00,
+     "Cerveza + mango + grosella + ciruela + maracuyá",
+     "michelada", "micheladas_clasicas", "michelada_tradicional.jpg"),
+    ("mic_trad_gr",    "Michelada Tradicional Grande",  4.50,
+     "Cerveza + mango + grosella + ciruela + maracuyá",
+     "michelada", "micheladas_clasicas", "michelada_tradicional.jpg"),
+    ("mic_sin_alc",    "Michelada Sin Alcohol",         2.50,
+     "Igual que la tradicional pero sin cerveza, base de agua mineral",
+     "michelada", "micheladas_clasicas", "michelada_sin_alcohol.jpg"),
+    # ── Micheladas Especiales ──────────────────────────────────────────────
+    ("mic_rusa",       "Michelada Rusa",                3.50,
+     "Cerveza + mango + grosella + ciruela + naranja + vodka",
+     "michelada", "micheladas_especiales", "michelada_rusa.jpg"),
+    ("mic_glacial",    "Michelada Glacial",             3.50,
+     "Cerveza + mango + grosella + ciruela + naranja + menta",
+     "michelada", "micheladas_especiales", "michelada_glacial.jpg"),
+    ("mic_luna_azul",  "Michelada Luna Azul",           3.50,
+     "Cerveza + mango + grosella + ciruela + maracuyá + curaçao azul",
+     "michelada", "micheladas_especiales", "michelada_luna_azul.jpg"),
+    ("mic_luna_morada","Michelada Luna Morada",         3.50,
+     "Cerveza + mango + grosella + ciruela + maracuyá + uva + tequila",
+     "michelada", "micheladas_especiales", "michelada_luna_morada.jpg"),
+    # ── Granizados ────────────────────────────────────────────────────────
+    ("gran_pq",        "Granizado Pequeño",             1.50,
+     "10 oz — elige tu sabor",
+     "granizado", "granizados", None),
+    ("gran_md",        "Granizado Mediano",             2.00,
+     "12 oz — elige tu sabor",
+     "granizado", "granizados", None),
+    ("gran_gr",        "Granizado Grande",              2.50,
+     "14 oz — elige tu sabor",
+     "granizado", "granizados", None),
+    # ── Jugos ─────────────────────────────────────────────────────────────
+    ("jugo_nat",       "Jugo Natural",                  1.25,
+     "14 oz — elige tu sabor",
+     "jugo",      "jugos",      "Jugo.JPG"),
+    # ── Batidos ───────────────────────────────────────────────────────────
+    ("batido_leche",   "Batido con Leche",              1.50,
+     "14 oz — elige tu sabor",
+     "batido",    "batidos",    "Batido.JPG"),
+    ("batido_yogurt",  "Batido con Yogurt",             1.50,
+     "14 oz — elige tu sabor",
+     "batido",    "batidos",    "Batido.JPG"),
+    # ── Bebidas Calientes ─────────────────────────────────────────────────
+    ("cafe",           "Café",                          0.75,
+     "Café caliente",
+     "bebida_caliente", "bebidas_calientes", "Taza_cafe.png"),
+    ("te",             "Té",                            0.75,
+     "Té caliente",
+     "bebida_caliente", "bebidas_calientes", "taza_te.jpg"),
+    ("chocolate",      "Chocolate Caliente",            0.75,
+     "Chocolate caliente",
+     "bebida_caliente", "bebidas_calientes", "Taza_chocolate.jpg"),
+    # ── Empanadas ─────────────────────────────────────────────────────────
+    ("emp_pollo",      "Empanada de Pollo",             1.00,
+     "Empanada rellena de pollo",
+     "empanada",  "empanadas",  "empanada.jpg"),
+    ("emp_carne",      "Empanada de Carne",             1.00,
+     "Empanada rellena de carne",
+     "empanada",  "empanadas",  "empanada.jpg"),
+    ("emp_hawaiana",   "Empanada Hawaiana",             1.00,
+     "Empanada estilo hawaiano",
+     "empanada",  "empanadas",  "empanada.jpg"),
+    ("emp_queso",      "Empanada de Queso",             0.75,
+     "Empanada rellena de queso",
+     "empanada",  "empanadas",  "empanada.jpg"),
+    # ── Tostadas ──────────────────────────────────────────────────────────
+    ("tos_jamon",      "Tostada de Jamón",              0.75,
+     "Tostada con jamón",
+     "tostada",   "tostadas",   "Tostada.jpg"),
+    ("tos_queso",      "Tostada de Queso",              0.75,
+     "Tostada con queso",
+     "tostada",   "tostadas",   "Tostada.jpg"),
+    ("tos_mixta",      "Tostada Mixta",                 1.25,
+     "Tostada con jamón y queso",
+     "tostada",   "tostadas",   "Tostada.jpg"),
+]
+
+# Orden de visualización de los grupos en el menú del cliente
+GRUPOS_MENU_ORDEN = [
+    ("micheladas_clasicas",   "MICHELADAS CLÁSICAS"),
+    ("micheladas_especiales", "MICHELADAS ESPECIALES"),
+    ("granizados",            "GRANIZADOS NATURALES"),
+    ("jugos",                 "JUGOS NATURALES"),
+    ("batidos",               "BATIDOS"),
+    ("bebidas_calientes",     "BEBIDAS CALIENTES"),
+    ("empanadas",             "EMPANADAS"),
+    ("tostadas",              "TOSTADAS"),
+]
+
+# Grupos que tienen sabores gestionables (usados por module_menu.py)
+GRUPOS_CON_SABORES = {"granizados", "jugos", "batidos"}
+
+
+def _inicializar_productos_default():
+    from datetime import datetime
+    conn = get_connection()
+    insertados = 0
+    for (codigo, nombre, precio, descripcion,
+         categoria, grupo, imagen_path) in _PRODUCTOS_DEFAULT:
+        try:
+            conn.execute(
+                """INSERT OR IGNORE INTO productos_config
+                   (codigo, nombre, precio, descripcion, categoria,
+                    grupo, imagen_path, activo, fecha_modificacion)
+                   VALUES (?,?,?,?,?,?,?,1,?)""",
+                (codigo, nombre, precio, descripcion,
+                 categoria, grupo, imagen_path,
+                 datetime.now().isoformat())
+            )
+            insertados += 1
+        except Exception as e:
+            print(f"[DB] Error insertando {codigo}: {e}")
+    conn.commit()
+    conn.close()
+    print(f"[DB] {insertados} productos inicializados desde datos internos")
 
 
 def _inicializar_horarios(c, conn):
-    """Inserta los horarios oficiales del negocio si aún no existen."""
     c.execute("SELECT COUNT(*) as total FROM horarios")
     if c.fetchone()["total"] > 0:
-        return  # Ya están cargados, no sobreescribir
-
+        return
     horarios_default = [
         ("lunes",     "14:00", "22:00"),
         ("martes",    "14:00", "22:00"),
@@ -195,17 +409,47 @@ def _inicializar_horarios(c, conn):
         horarios_default
     )
     conn.commit()
-    print("✅ Horarios por defecto inicializados")
+
+
+def _inicializar_sabores(c, conn):
+    c.execute("SELECT COUNT(*) as total FROM sabores_config")
+    if c.fetchone()["total"] > 0:
+        return
+
+    sabores_default = {
+        "granizado": [
+            "Coco", "Fresa", "Mango", "Piña", "Maracuyá",
+            "Mora", "Guanábana", "Café", "Chocolate", "Tamarindo",
+        ],
+        "jugo": [
+            "Fresa", "Mango", "Piña", "Maracuyá", "Mora", "Guanábana",
+        ],
+        "batido": [
+            "Fresa", "Mango", "Piña", "Mora", "Guanábana",
+            "Mamey", "Aguacate", "Oreo",
+        ],
+    }
+    insertados = 0
+    for categoria, sabores in sabores_default.items():
+        for sabor in sabores:
+            try:
+                conn.execute(
+                    "INSERT OR IGNORE INTO sabores_config (categoria, sabor) VALUES (?, ?)",
+                    (categoria, sabor)
+                )
+                insertados += 1
+            except Exception:
+                pass
+    conn.commit()
+    print(f"[DB] {insertados} sabores inicializados desde datos internos")
 
 
 # ─────────────────────────────────────────────
-# FUNCIONES EXISTENTES — sin cambios
+# FUNCIONES — evaluaciones
 # ─────────────────────────────────────────────
 
-def guardar_evaluacion(numero_orden: str, telegram_cliente: str,
-                       puntuacion_producto: int, puntuacion_servicio: int,
-                       puntuacion_delivery: int = None, resena: str = None):
-    """Guarda la evaluacion completa. Se mantiene por compatibilidad."""
+def guardar_evaluacion(numero_orden, telegram_cliente, puntuacion_producto,
+                       puntuacion_servicio, puntuacion_delivery=None, resena=None):
     conn = get_connection()
     conn.execute(
         '''INSERT INTO evaluaciones
@@ -217,11 +461,8 @@ def guardar_evaluacion(numero_orden: str, telegram_cliente: str,
     )
     conn.commit()
     conn.close()
-    print(f"[EVAL] Guardada orden {numero_orden}")
 
-def guardar_puntuacion_parcial(numero_orden: str, telegram_cliente: str,
-                                categoria: str, puntuacion: int):
-    """Guarda cada puntuacion inmediatamente al presionar el boton de estrellas."""
+def guardar_puntuacion_parcial(numero_orden, telegram_cliente, categoria, puntuacion):
     campos_validos = {
         "producto": "puntuacion_producto",
         "servicio": "puntuacion_servicio",
@@ -229,78 +470,52 @@ def guardar_puntuacion_parcial(numero_orden: str, telegram_cliente: str,
     }
     campo_db = campos_validos.get(categoria)
     if not campo_db:
-        print(f"[EVAL] Categoria no valida: {categoria}")
         return
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT id FROM evaluaciones WHERE numero_orden = ?", (numero_orden,))
-    existe = c.fetchone()
-    if existe:
-        conn.execute(
-            f"UPDATE evaluaciones SET {campo_db} = ? WHERE numero_orden = ?",
-            (puntuacion, numero_orden)
-        )
-        print(f"[EVAL] Actualizado {categoria}={puntuacion} orden {numero_orden}")
+    if c.fetchone():
+        conn.execute(f"UPDATE evaluaciones SET {campo_db} = ? WHERE numero_orden = ?",
+                     (puntuacion, numero_orden))
     else:
         conn.execute(
             f"INSERT INTO evaluaciones (numero_orden, telegram_cliente, {campo_db}) VALUES (?, ?, ?)",
             (numero_orden, telegram_cliente, puntuacion)
         )
-        print(f"[EVAL] Creado registro {categoria}={puntuacion} orden {numero_orden}")
     conn.commit()
     conn.close()
 
-def agregar_resena(numero_orden: str, resena: str):
-    """Agrega la resena final a una evaluacion ya guardada en la BD."""
+def agregar_resena(numero_orden, resena):
     conn = get_connection()
-    conn.execute(
-        "UPDATE evaluaciones SET resena = ? WHERE numero_orden = ?",
-        (resena, numero_orden)
-    )
+    conn.execute("UPDATE evaluaciones SET resena = ? WHERE numero_orden = ?",
+                 (resena, numero_orden))
     conn.commit()
     conn.close()
-    print(f"[EVAL] Resena guardada orden {numero_orden}")
 
-
-def get_evaluacion(numero_orden: str) -> dict | None:
-    """
-    Devuelve la evaluación completa de una orden como diccionario.
-    Retorna None si no existe.
-
-    Usado por main_bot.py para enviar al admin el resumen de evaluación
-    después de que el cliente termine (especialmente en casos de inconforme).
-    """
+def get_evaluacion(numero_orden):
     conn = get_connection()
     c = conn.cursor()
-    c.execute(
-        "SELECT * FROM evaluaciones WHERE numero_orden = ?",
-        (numero_orden,)
-    )
+    c.execute("SELECT * FROM evaluaciones WHERE numero_orden = ?", (numero_orden,))
     row = c.fetchone()
     conn.close()
-    if row:
-        return dict(row)
-    return None
+    return dict(row) if row else None
 
 
 # ─────────────────────────────────────────────
-# FUNCIONES NUEVAS — horarios
+# FUNCIONES — horarios
 # ─────────────────────────────────────────────
 
-def get_horarios() -> list[dict]:
-    """Devuelve todos los horarios del local ordenados por día."""
+def get_horarios():
     orden = ["lunes","martes","miercoles","jueves","viernes","sabado","domingo","feriado"]
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT * FROM horarios ORDER BY id")
     rows = [dict(r) for r in c.fetchall()]
     conn.close()
-    # Ordenar según la semana
     rows.sort(key=lambda x: orden.index(x["dia"]) if x["dia"] in orden else 99)
     return rows
 
-def get_horario_dia(dia: str) -> dict | None:
-    """Devuelve el horario de un día específico."""
+def get_horario_dia(dia):
     conn = get_connection()
     c = conn.cursor()
     c.execute("SELECT * FROM horarios WHERE dia = ?", (dia.lower(),))
@@ -308,12 +523,7 @@ def get_horario_dia(dia: str) -> dict | None:
     conn.close()
     return dict(row) if row else None
 
-def actualizar_horario(dia: str, hora_apertura: str, hora_cierre: str,
-                       modificado_por: str) -> bool:
-    """
-    Actualiza el horario de un día. No borra el registro anterior.
-    Devuelve True si se actualizó, False si el día no existe.
-    """
+def actualizar_horario(dia, hora_apertura, hora_cierre, modificado_por):
     from datetime import datetime
     conn = get_connection()
     c = conn.cursor()
@@ -322,12 +532,8 @@ def actualizar_horario(dia: str, hora_apertura: str, hora_cierre: str,
         conn.close()
         return False
     conn.execute(
-        """UPDATE horarios
-           SET hora_apertura = ?, hora_cierre = ?,
-               modificado_por = ?, fecha_modificacion = ?
-           WHERE dia = ?""",
-        (hora_apertura, hora_cierre,
-         str(modificado_por), datetime.now().isoformat(), dia.lower())
+        "UPDATE horarios SET hora_apertura=?, hora_cierre=?, modificado_por=?, fecha_modificacion=? WHERE dia=?",
+        (hora_apertura, hora_cierre, str(modificado_por), datetime.now().isoformat(), dia.lower())
     )
     conn.commit()
     conn.close()
@@ -335,97 +541,181 @@ def actualizar_horario(dia: str, hora_apertura: str, hora_cierre: str,
 
 
 # ─────────────────────────────────────────────
-# FUNCIONES NUEVAS — repartidores
+# FUNCIONES — sabores_config
 # ─────────────────────────────────────────────
 
-def registrar_repartidor(telegram_id: str, nombre: str,
-                          vehiculo: str = None, placa: str = None) -> bool:
-    """
-    Registra un nuevo repartidor. Si ya existe lo reactiva.
-    Devuelve True si se creó/reactivó correctamente.
-    """
+CATEGORIAS_CON_SABORES = {"granizado", "jugo", "batido"}
+
+
+def get_sabores(categoria: str, solo_activos: bool = True):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id FROM repartidores WHERE telegram_id = ?", (str(telegram_id),))
-    existe = c.fetchone()
-    if existe:
+    if solo_activos:
+        c.execute(
+            "SELECT sabor FROM sabores_config WHERE categoria=? AND activo=1 ORDER BY sabor",
+            (categoria,)
+        )
+        rows = [r["sabor"] for r in c.fetchall()]
+    else:
+        c.execute(
+            "SELECT sabor, activo FROM sabores_config WHERE categoria=? ORDER BY activo DESC, sabor",
+            (categoria,)
+        )
+        rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_sabores_todos() -> dict:
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute(
+        "SELECT categoria, sabor FROM sabores_config WHERE activo=1 ORDER BY categoria, sabor"
+    )
+    rows = c.fetchall()
+    conn.close()
+    resultado = {}
+    for r in rows:
+        resultado.setdefault(r["categoria"], []).append(r["sabor"])
+    return resultado
+
+
+def insertar_sabor(categoria: str, sabor: str, creado_por: str = None) -> bool:
+    from datetime import datetime
+    if categoria not in CATEGORIAS_CON_SABORES:
+        return False
+    conn = get_connection()
+    try:
         conn.execute(
-            "UPDATE repartidores SET disponible = 1, nombre = ?, vehiculo = ?, placa = ? "
-            "WHERE telegram_id = ?",
+            "INSERT INTO sabores_config (categoria, sabor, activo, modificado_por, fecha_modificacion) VALUES (?,?,1,?,?)",
+            (categoria, sabor.strip(),
+             str(creado_por) if creado_por else None,
+             datetime.now().isoformat())
+        )
+        conn.commit()
+        return True
+    except Exception:
+        return False
+    finally:
+        conn.close()
+
+
+def actualizar_sabor_nombre(categoria: str, sabor_actual: str,
+                             nuevo_nombre: str, modificado_por: str = None) -> bool:
+    from datetime import datetime
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM sabores_config WHERE categoria=? AND sabor=?",
+              (categoria, sabor_actual))
+    if not c.fetchone():
+        conn.close()
+        return False
+    c.execute("SELECT id FROM sabores_config WHERE categoria=? AND sabor=?",
+              (categoria, nuevo_nombre.strip()))
+    if c.fetchone():
+        conn.close()
+        return False
+    conn.execute(
+        "UPDATE sabores_config SET sabor=?, modificado_por=?, fecha_modificacion=? WHERE categoria=? AND sabor=?",
+        (nuevo_nombre.strip(),
+         str(modificado_por) if modificado_por else None,
+         datetime.now().isoformat(),
+         categoria, sabor_actual)
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+def toggle_sabor(categoria: str, sabor: str,
+                 activo: bool, modificado_por: str = None) -> bool:
+    from datetime import datetime
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM sabores_config WHERE categoria=? AND sabor=?",
+              (categoria, sabor))
+    if not c.fetchone():
+        conn.close()
+        return False
+    conn.execute(
+        "UPDATE sabores_config SET activo=?, modificado_por=?, fecha_modificacion=? WHERE categoria=? AND sabor=?",
+        (1 if activo else 0,
+         str(modificado_por) if modificado_por else None,
+         datetime.now().isoformat(),
+         categoria, sabor)
+    )
+    conn.commit()
+    conn.close()
+    return True
+
+
+# ─────────────────────────────────────────────
+# FUNCIONES — repartidores
+# ─────────────────────────────────────────────
+
+def registrar_repartidor(telegram_id, nombre, vehiculo=None, placa=None):
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM repartidores WHERE telegram_id=?", (str(telegram_id),))
+    if c.fetchone():
+        conn.execute(
+            "UPDATE repartidores SET disponible=1, nombre=?, vehiculo=?, placa=? WHERE telegram_id=?",
             (nombre, vehiculo, placa, str(telegram_id))
         )
     else:
         conn.execute(
-            "INSERT INTO repartidores (telegram_id, nombre, vehiculo, placa) "
-            "VALUES (?, ?, ?, ?)",
+            "INSERT INTO repartidores (telegram_id, nombre, vehiculo, placa) VALUES (?,?,?,?)",
             (str(telegram_id), nombre, vehiculo, placa)
         )
     conn.commit()
     conn.close()
     return True
 
-def get_repartidor(telegram_id: str) -> dict | None:
-    """Devuelve los datos de un repartidor por su telegram_id."""
+def get_repartidor(telegram_id):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT * FROM repartidores WHERE telegram_id = ?", (str(telegram_id),))
+    c.execute("SELECT * FROM repartidores WHERE telegram_id=?", (str(telegram_id),))
     row = c.fetchone()
     conn.close()
     return dict(row) if row else None
 
-def get_repartidores_disponibles() -> list[dict]:
-    """
-    Devuelve repartidores activos ordenados por carga (menos entregas primero).
-    Usado por module_delivery.py para asignación automática.
-    """
+def get_repartidores_disponibles():
     conn = get_connection()
     c = conn.cursor()
-    c.execute(
-        "SELECT * FROM repartidores WHERE disponible = 1 "
-        "ORDER BY entregas_activas ASC"
-    )
+    c.execute("SELECT * FROM repartidores WHERE disponible=1 ORDER BY entregas_activas ASC")
     rows = [dict(r) for r in c.fetchall()]
     conn.close()
     return rows
 
-def actualizar_disponibilidad_repartidor(telegram_id: str,
-                                          disponible: bool) -> None:
-    """Activa o desactiva un repartidor sin borrarlo."""
+def actualizar_disponibilidad_repartidor(telegram_id, disponible):
     conn = get_connection()
-    conn.execute(
-        "UPDATE repartidores SET disponible = ? WHERE telegram_id = ?",
-        (1 if disponible else 0, str(telegram_id))
-    )
+    conn.execute("UPDATE repartidores SET disponible=? WHERE telegram_id=?",
+                 (1 if disponible else 0, str(telegram_id)))
     conn.commit()
     conn.close()
 
-def incrementar_entregas_activas(telegram_id: str, delta: int = 1) -> None:
-    """Suma o resta del contador de entregas activas del repartidor."""
+def incrementar_entregas_activas(telegram_id, delta=1):
     conn = get_connection()
     conn.execute(
-        "UPDATE repartidores SET entregas_activas = MAX(0, entregas_activas + ?) "
-        "WHERE telegram_id = ?",
+        "UPDATE repartidores SET entregas_activas=MAX(0, entregas_activas+?) WHERE telegram_id=?",
         (delta, str(telegram_id))
     )
     conn.commit()
     conn.close()
 
+# Alias semánticamente más claro — usado por module_delivery.py
+cambiar_carga_delivery = incrementar_entregas_activas
+
 
 # ─────────────────────────────────────────────
-# FUNCIONES NUEVAS — entregas
+# FUNCIONES — entregas
 # ─────────────────────────────────────────────
 
-def crear_entrega(numero_orden: str, telegram_delivery: str,
-                  direccion: str, lat: float = None,
-                  lon: float = None) -> bool:
-    """Crea el registro de entrega al confirmar asignación de delivery."""
+def crear_entrega(numero_orden, telegram_delivery, direccion, lat=None, lon=None):
     conn = get_connection()
     try:
         conn.execute(
-            """INSERT INTO entregas
-               (numero_orden, telegram_delivery, direccion_cliente,
-                ubicacion_lat, ubicacion_lon)
-               VALUES (?, ?, ?, ?, ?)""",
+            "INSERT INTO entregas (numero_orden, telegram_delivery, direccion_cliente, ubicacion_lat, ubicacion_lon) VALUES (?,?,?,?,?)",
             (numero_orden, str(telegram_delivery), direccion, lat, lon)
         )
         conn.commit()
@@ -436,187 +726,412 @@ def crear_entrega(numero_orden: str, telegram_delivery: str,
     finally:
         conn.close()
 
-def actualizar_estado_entrega(numero_orden: str, nuevo_estado: str,
-                               precio: float = None) -> None:
-    """
-    Actualiza el estado de una entrega.
-    estados válidos: asignada → en_camino → entregada
-    """
+def actualizar_estado_entrega(numero_orden, nuevo_estado, precio=None):
     from datetime import datetime
     conn = get_connection()
-    if nuevo_estado == "entregada":
-        conn.execute(
-            "UPDATE entregas SET estado = ?, fecha_entrega = ? WHERE numero_orden = ?",
-            (nuevo_estado, datetime.now().isoformat(), numero_orden)
-        )
+    if nuevo_estado in ("entregado", "entregada"):
+        conn.execute("UPDATE entregas SET estado=?, fecha_entrega=? WHERE numero_orden=?",
+                     (nuevo_estado, datetime.now().isoformat(), numero_orden))
     elif precio is not None:
-        conn.execute(
-            "UPDATE entregas SET estado = ?, precio_delivery = ? WHERE numero_orden = ?",
-            (nuevo_estado, precio, numero_orden)
-        )
+        conn.execute("UPDATE entregas SET estado=?, precio_delivery=? WHERE numero_orden=?",
+                     (nuevo_estado, precio, numero_orden))
     else:
-        conn.execute(
-            "UPDATE entregas SET estado = ? WHERE numero_orden = ?",
-            (nuevo_estado, numero_orden)
-        )
+        conn.execute("UPDATE entregas SET estado=? WHERE numero_orden=?",
+                     (nuevo_estado, numero_orden))
     conn.commit()
     conn.close()
 
-def get_entrega(numero_orden: str) -> dict | None:
-    """Devuelve los datos de una entrega por número de orden."""
+def get_entrega(numero_orden):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT * FROM entregas WHERE numero_orden = ?", (numero_orden,))
+    c.execute("SELECT * FROM entregas WHERE numero_orden=?", (numero_orden,))
     row = c.fetchone()
     conn.close()
     return dict(row) if row else None
 
 
+def crear_o_actualizar_entrega(numero_orden: str, telegram_delivery: str,
+                                precio: float, direccion: str,
+                                lat: float = None, lon: float = None) -> bool:
+    conn = get_connection()
+    try:
+        c = conn.cursor()
+        c.execute("SELECT id FROM entregas WHERE numero_orden = ?", (numero_orden,))
+        existe = c.fetchone()
+        if existe:
+            conn.execute(
+                """UPDATE entregas SET telegram_delivery = ?, precio_delivery = ?,
+                   direccion_cliente = ?, ubicacion_lat = ?, ubicacion_lon = ?,
+                   estado = 'asignada'
+                   WHERE numero_orden = ?""",
+                (str(telegram_delivery), precio, direccion, lat, lon, numero_orden)
+            )
+        else:
+            conn.execute(
+                """INSERT INTO entregas
+                   (numero_orden, telegram_delivery, precio_delivery,
+                    direccion_cliente, ubicacion_lat, ubicacion_lon, estado)
+                   VALUES (?, ?, ?, ?, ?, ?, 'asignada')""",
+                (numero_orden, str(telegram_delivery), precio, direccion, lat, lon)
+            )
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"[DB] Error en crear_o_actualizar_entrega: {e}")
+        return False
+    finally:
+        conn.close()
+
+
+def pre_guardar_ubicacion_entrega(numero_orden: str, direccion: str,
+                                   lat: float, lon: float) -> None:
+    conn = get_connection()
+    try:
+        c = conn.cursor()
+        c.execute("SELECT id FROM entregas WHERE numero_orden = ?", (numero_orden,))
+        existe = c.fetchone()
+        if existe:
+            conn.execute(
+                "UPDATE entregas SET direccion_cliente = ?, "
+                "ubicacion_lat = ?, ubicacion_lon = ? WHERE numero_orden = ?",
+                (direccion, lat, lon, numero_orden)
+            )
+        else:
+            conn.execute(
+                "INSERT INTO entregas (numero_orden, direccion_cliente, "
+                "ubicacion_lat, ubicacion_lon, estado) VALUES (?, ?, ?, ?, 'pendiente')",
+                (numero_orden, direccion, lat, lon)
+            )
+        conn.commit()
+        print(f"[DB] Ubicación pre-guardada para orden {numero_orden}: "
+              f"lat={lat:.6f}, lon={lon:.6f}")
+    except Exception as e:
+        print(f"[DB] Error pre-guardando ubicación: {e}")
+    finally:
+        conn.close()
+
+
 # ─────────────────────────────────────────────
-# FUNCIONES NUEVAS — productos_config
+# FUNCIONES — productos_config
 # ─────────────────────────────────────────────
 
-def get_productos_config(solo_activos: bool = True) -> list[dict]:
-    """
-    Devuelve los productos de la BD.
-    Si solo_activos=True, solo los que están disponibles.
-    """
+def get_productos_config(solo_activos=True):
     conn = get_connection()
     c = conn.cursor()
     if solo_activos:
-        c.execute("SELECT * FROM productos_config WHERE activo = 1 ORDER BY categoria, nombre")
+        c.execute("SELECT * FROM productos_config WHERE activo=1 ORDER BY categoria, nombre")
     else:
         c.execute("SELECT * FROM productos_config ORDER BY categoria, nombre")
     rows = [dict(r) for r in c.fetchall()]
     conn.close()
     return rows
 
-def get_producto_config(codigo: str) -> dict | None:
-    """Devuelve la configuración de un producto por su código."""
+def get_producto_config(codigo):
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT * FROM productos_config WHERE codigo = ?", (codigo,))
+    c.execute("SELECT * FROM productos_config WHERE codigo=?", (codigo,))
     row = c.fetchone()
     conn.close()
     return dict(row) if row else None
 
-def actualizar_precio_producto(codigo: str, nuevo_precio: float,
-                                modificado_por: str) -> bool:
-    """
-    Actualiza el precio de un producto.
-    Devuelve True si se actualizó, False si el código no existe.
-    """
+def actualizar_precio_producto(codigo, precio, por):
+    return actualizar_campo_producto(codigo, "precio", precio, por)
+
+def actualizar_descripcion_producto(codigo, desc, por):
+    return actualizar_campo_producto(codigo, "descripcion", desc, por)
+
+def activar_desactivar_producto(codigo, activo, por):
+    return actualizar_campo_producto(codigo, "activo", 1 if activo else 0, por)
+
+
+def actualizar_campo_producto(codigo, campo, valor, modificado_por=None):
+    campos_validos = {
+        "nombre", "precio", "descripcion", "costo_produccion",
+        "tiempo_preparacion", "imagen_path", "activo", "categoria"
+    }
+    if campo not in campos_validos:
+        return False
     from datetime import datetime
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id FROM productos_config WHERE codigo = ?", (codigo,))
+    c.execute("SELECT id FROM productos_config WHERE codigo=?", (codigo,))
     if not c.fetchone():
         conn.close()
         return False
     conn.execute(
-        """UPDATE productos_config
-           SET precio = ?, modificado_por = ?, fecha_modificacion = ?
-           WHERE codigo = ?""",
-        (nuevo_precio, str(modificado_por), datetime.now().isoformat(), codigo)
+        f"UPDATE productos_config SET {campo}=?, modificado_por=?, fecha_modificacion=? WHERE codigo=?",
+        (valor, str(modificado_por) if modificado_por else None,
+         datetime.now().isoformat(), codigo)
     )
     conn.commit()
     conn.close()
     return True
 
-def actualizar_descripcion_producto(codigo: str, nueva_descripcion: str,
-                                     modificado_por: str) -> bool:
-    """Actualiza la descripción/ingredientes de un producto."""
+
+def insertar_producto_nuevo(nombre, categoria, precio, descripcion="",
+                             costo_produccion=0.0, tiempo_preparacion=0,
+                             imagen_path=None, activo=True, creado_por=None,
+                             grupo=None):
     from datetime import datetime
+    grupo_final = grupo or categoria
+    codigo_base = _generar_codigo(nombre, categoria)
+    codigo = codigo_base
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id FROM productos_config WHERE codigo = ?", (codigo,))
+    c.execute("SELECT id FROM productos_config WHERE codigo=?", (codigo,))
+    if c.fetchone():
+        sufijo = 2
+        while True:
+            codigo = f"{codigo_base}_{sufijo}"
+            c.execute("SELECT id FROM productos_config WHERE codigo=?", (codigo,))
+            if not c.fetchone():
+                break
+            sufijo += 1
+    try:
+        conn.execute(
+            """INSERT INTO productos_config
+               (codigo, nombre, precio, descripcion, categoria, grupo,
+                costo_produccion, tiempo_preparacion, imagen_path, activo,
+                modificado_por, fecha_modificacion)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (codigo, nombre.strip(), precio, descripcion.strip(),
+             categoria, grupo_final,
+             costo_produccion, tiempo_preparacion, imagen_path,
+             1 if activo else 0,
+             str(creado_por) if creado_por else None,
+             datetime.now().isoformat())
+        )
+        conn.commit()
+        return codigo
+    except Exception as e:
+        print(f"[DB] Error insertando producto: {e}")
+        return None
+    finally:
+        conn.close()
+
+
+def actualizar_campo_usuario(telegram_id, campo, valor, modificado_por=None):
+    campos_validos = {"nombre", "telefono", "direccion", "rol", "activo", "cedula"}
+    if campo not in campos_validos:
+        return False
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM usuarios WHERE telegram_id=?", (str(telegram_id),))
     if not c.fetchone():
         conn.close()
         return False
-    conn.execute(
-        """UPDATE productos_config
-           SET descripcion = ?, modificado_por = ?, fecha_modificacion = ?
-           WHERE codigo = ?""",
-        (nueva_descripcion, str(modificado_por), datetime.now().isoformat(), codigo)
-    )
+    conn.execute(f"UPDATE usuarios SET {campo}=? WHERE telegram_id=?",
+                 (valor, str(telegram_id)))
     conn.commit()
     conn.close()
     return True
 
-def activar_desactivar_producto(codigo: str, activo: bool,
-                                 modificado_por: str) -> bool:
-    """Activa o desactiva un producto sin borrarlo."""
-    from datetime import datetime
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT id FROM productos_config WHERE codigo = ?", (codigo,))
-    if not c.fetchone():
-        conn.close()
-        return False
-    conn.execute(
-        """UPDATE productos_config
-           SET activo = ?, modificado_por = ?, fecha_modificacion = ?
-           WHERE codigo = ?""",
-        (1 if activo else 0, str(modificado_por), datetime.now().isoformat(), codigo)
-    )
-    conn.commit()
-    conn.close()
-    return True
 
-def sincronizar_productos_desde_menu(menu_path: str = None) -> int:
-    """
-    Carga los productos desde menu.json a productos_config si no existen aún.
-    Solo inserta productos nuevos, nunca sobreescribe precios editados por admin.
-    Devuelve la cantidad de productos insertados.
-    """
-    import json
-    from config import MENU_PATH
-    ruta = menu_path or MENU_PATH
+def sincronizar_productos_desde_menu(menu_path=None):
+    """Herramienta de migración legacy — mantener para compatibilidad."""
+    from config import MEDIA_PATH
+    ruta = menu_path or str(Path(__file__).resolve().parent.parent / 'data' / 'menu.json')
     if not os.path.exists(ruta):
-        print(f"[DB] menu.json no encontrado en {ruta}")
+        print(f"[DB] menu.json no encontrado en {ruta}. Nada que migrar.")
         return 0
-
     with open(ruta, "r", encoding="utf-8") as f:
         menu = json.load(f)
-
     conn = get_connection()
     c = conn.cursor()
     insertados = 0
-
-    for categoria, productos in menu.items():
-        if not isinstance(productos, list):
+    categorias = menu.get("categorias", menu)
+    for cat_key, cat_data in categorias.items():
+        if isinstance(cat_data, list):
+            productos_lista = cat_data
+        elif isinstance(cat_data, dict) and "productos" in cat_data:
+            productos_lista = cat_data["productos"]
+        else:
             continue
-        for p in productos:
-            codigo = p.get("codigo") or _generar_codigo(p.get("nombre", ""), categoria)
-            c.execute("SELECT id FROM productos_config WHERE codigo = ?", (codigo,))
+        for p in productos_lista:
+            codigo = (p.get("id") or p.get("codigo") or
+                      _generar_codigo(p.get("nombre", ""), cat_key))
+            c.execute("SELECT id FROM productos_config WHERE codigo=?", (codigo,))
             if c.fetchone():
-                continue  # Ya existe, no sobreescribir
+                conn.execute(
+                    "UPDATE productos_config SET grupo=? WHERE codigo=? AND (grupo IS NULL OR grupo='')",
+                    (cat_key, codigo)
+                )
+                continue
+            categoria = p.get("categoria") or cat_key
             conn.execute(
                 """INSERT INTO productos_config
-                   (codigo, nombre, precio, descripcion, categoria)
-                   VALUES (?, ?, ?, ?, ?)""",
+                   (codigo, nombre, precio, descripcion, categoria, grupo, activo)
+                   VALUES (?,?,?,?,?,?,?)""",
                 (codigo, p.get("nombre", ""), p.get("precio", 0),
-                 p.get("descripcion", ""), categoria)
+                 p.get("descripcion", ""), categoria, cat_key,
+                 1 if p.get("disponible", True) else 0)
             )
             insertados += 1
-
     conn.commit()
     conn.close()
-    print(f"[DB] Sincronizados {insertados} productos desde menu.json")
+    print(f"[DB] Migración desde menu.json: {insertados} productos nuevos insertados.")
     return insertados
 
-def _generar_codigo(nombre: str, categoria: str) -> str:
-    """Genera un código simple a partir del nombre y categoría del producto."""
+
+def _generar_codigo(nombre, categoria):
     import re
     base = f"{categoria}_{nombre}".lower()
     base = re.sub(r'[^a-z0-9_]', '_', base)
     base = re.sub(r'_+', '_', base).strip('_')
-    return base[:50]
+    return base[:40]
+
+
+# ─────────────────────────────────────────────
+# FUNCIONES — direcciones_clientes
+#
+# Sistema de múltiples direcciones de entrega por cliente.
+# Cada dirección se numera automáticamente (1, 2, 3...).
+# Las coordenadas GPS se guardan la primera vez que el cliente
+# comparte su ubicación para esa dirección y se reusan en pedidos futuros.
+# Nunca se borran — se desactivan con activo=0.
+# ─────────────────────────────────────────────
+
+def get_direcciones_cliente(telegram_id: str) -> list:
+    """
+    Retorna todas las direcciones activas del cliente, ordenadas por número.
+    Cada elemento es un dict con: id, numero, nombre, direccion,
+    ubicacion_lat, ubicacion_lon, activo.
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute(
+        "SELECT * FROM direcciones_clientes WHERE telegram_id=? AND activo=1 ORDER BY numero",
+        (str(telegram_id),)
+    )
+    rows = [dict(r) for r in c.fetchall()]
+    conn.close()
+    return rows
+
+
+def get_direccion_cliente(dir_id: int) -> dict:
+    """Obtiene una dirección específica por su id. Retorna dict o None."""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT * FROM direcciones_clientes WHERE id=?", (dir_id,))
+    row = c.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def guardar_direccion_cliente(telegram_id: str, direccion: str,
+                               lat: float = None, lon: float = None) -> int:
+    """
+    Guarda una nueva dirección de entrega para el cliente.
+    Asigna automáticamente el siguiente número disponible
+    (Dirección 1, Dirección 2, etc.).
+    Retorna el id de la nueva dirección, o None si falló.
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute(
+        "SELECT COALESCE(MAX(numero), 0) AS ultimo FROM direcciones_clientes WHERE telegram_id=?",
+        (str(telegram_id),)
+    )
+    ultimo = c.fetchone()["ultimo"]
+    nuevo_numero = ultimo + 1
+    nombre = f"Dirección {nuevo_numero}"
+    try:
+        conn.execute(
+            """INSERT INTO direcciones_clientes
+               (telegram_id, numero, nombre, direccion, ubicacion_lat, ubicacion_lon)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (str(telegram_id), nuevo_numero, nombre, direccion.strip(), lat, lon)
+        )
+        conn.commit()
+        # Recuperar el id generado
+        c.execute(
+            "SELECT id FROM direcciones_clientes WHERE telegram_id=? AND numero=?",
+            (str(telegram_id), nuevo_numero)
+        )
+        row = c.fetchone()
+        return row["id"] if row else None
+    except Exception as e:
+        print(f"[DB] Error guardando dirección: {e}")
+        return None
+    finally:
+        conn.close()
+
+
+def actualizar_ubicacion_direccion(dir_id: int, lat: float, lon: float) -> bool:
+    """
+    Actualiza las coordenadas GPS de una dirección existente.
+    Se llama desde handle_ubicacion() en main_bot.py después de que
+    el cliente comparte su ubicación por primera vez para esa dirección.
+    """
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE direcciones_clientes SET ubicacion_lat=?, ubicacion_lon=? WHERE id=?",
+            (lat, lon, dir_id)
+        )
+        conn.commit()
+        return True
+    except Exception as e:
+        print(f"[DB] Error actualizando ubicación de dirección: {e}")
+        return False
+    finally:
+        conn.close()
+
+
+def migrar_direccion_legacy(telegram_id: str) -> bool:
+    """
+    Migración automática de dirección única a múltiples direcciones.
+
+    Si el cliente tiene una dirección en usuarios.direccion pero no tiene
+    registros en direcciones_clientes, crea el primer registro migrando
+    los datos existentes (incluyendo coordenadas GPS si las tiene).
+
+    Llamada desde solicitar_datos_domicilio() en main_bot.py.
+    Retorna True si se migró algo, False si no había nada que migrar
+    o si la migración ya fue realizada anteriormente.
+
+    Esta función garantiza que clientes existentes no pierdan su historial
+    de direcciones al actualizar el sistema.
+    """
+    conn = get_connection()
+    c = conn.cursor()
+
+    # Si ya tiene registros en la nueva tabla → ya fue migrado
+    c.execute(
+        "SELECT COUNT(*) as cnt FROM direcciones_clientes WHERE telegram_id=?",
+        (str(telegram_id),)
+    )
+    if c.fetchone()["cnt"] > 0:
+        conn.close()
+        return False
+
+    # Buscar dirección legacy en usuarios
+    c.execute(
+        "SELECT direccion, ubicacion_lat, ubicacion_lon FROM usuarios WHERE telegram_id=?",
+        (str(telegram_id),)
+    )
+    u = c.fetchone()
+    conn.close()
+
+    if not u or not u["direccion"]:
+        return False  # No hay nada que migrar
+
+    # Migrar a nueva tabla preservando GPS si existe
+    nuevo_id = guardar_direccion_cliente(
+        str(telegram_id),
+        u["direccion"],
+        u["ubicacion_lat"],
+        u["ubicacion_lon"]
+    )
+    if nuevo_id:
+        print(f"[DB] Dirección legacy migrada para {telegram_id} → ID {nuevo_id}: "
+              f"{u['direccion'][:50]}")
+        return True
+    return False
 
 
 if __name__ == '__main__':
     init_database()
-    print("\n📋 Horarios cargados:")
-    for h in get_horarios():
-        estado = "✅" if h["activo"] else "❌"
-        print(f"  {estado} {h['dia']:12} {h['hora_apertura']} - {h['hora_cierre']}")
+    print("\nSabores:")
+    for cat, sabores in get_sabores_todos().items():
+        print(f"  {cat}: {', '.join(sabores)}")

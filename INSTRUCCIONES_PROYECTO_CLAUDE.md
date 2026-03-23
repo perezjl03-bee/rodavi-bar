@@ -198,7 +198,7 @@ El archivo `.env` contiene:
 
 ---
 
-## MÓDULOS PENDIENTES DE DESARROLLAR
+## MÓDULOS DESARROLLADOS
 
 ### 1. module_delivery.py
 - Registro de repartidores disponibles
@@ -238,6 +238,7 @@ El archivo `.env` contiene:
 3. **Un problema = una sesión** — mantén el foco en un módulo a la vez
 4. **Explica brevemente** qué cambiaste y por qué antes de dar el código
 5. **Avisa si un cambio afecta otros módulos** para que yo los actualice también
+6. tienes que tener claro que de cualquier problema específico que encuentro en las pruebas, siempre tienes que darme la corrección de tipo general, la IA debe considerar todos los posibles casos parecidos, no debe ser la corrección especifica solo para ese caso solamente, porque sino tendríamos que probar todos los posibles casos y poner respuestas para cada caso, eso ya no seria usar IA, eso seria como volver a hacerlo de la forma antigua con respuestas programadas. La IA debe estar atenta en todo momento de la conversación para responder todas las preguntas que se salgan del flujo y tener la capacidad de redirigir al cliente al flujo.
 
 ### Lo que NUNCA debes hacer:
 1. ❌ Crear archivos nuevos tipo fix_algo.py o module_v2.py
