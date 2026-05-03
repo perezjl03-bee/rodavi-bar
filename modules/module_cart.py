@@ -19,6 +19,8 @@
 #   2. Limpieza de genéricos: al confirmar "Empanada Hawaiana" se elimina el "Empanada"
 #      genérico que fue un placeholder temporal mientras el cliente definía el tipo
 
+import logging
+logger = logging.getLogger(__name__)
 import re
 import sys
 from pathlib import Path
@@ -61,13 +63,14 @@ CATALOGO = [
 
 # Categorías donde pueden existir ítems genéricos (placeholder) que se deben
 # limpiar cuando la IA confirma variantes específicas
-CATEGORIAS_CON_VARIANTES = {"empanada", "tostada", "michelada"}
+CATEGORIAS_CON_VARIANTES = {"empanada", "tostada", "michelada", "batido"}
 
 # Palabra base de cada categoría (el nombre del ítem genérico/placeholder)
 PALABRAS_BASE_CATEGORIA = {
-    "empanada": "empanada",
-    "tostada":  "tostada",
+    "empanada":  "empanada",
+    "tostada":   "tostada",
     "michelada": "michelada",
+    "batido":    "batido",
 }
 
 SABORES = [
@@ -184,7 +187,7 @@ def actualizar_sabor(telegram_id: str, sabor: str) -> bool:
     for item in reversed(_carritos[telegram_id]):
         if item.get("sabor") is None and item["categoria"] in ["granizado", "jugo", "batido"]:
             item["sabor"] = sabor.capitalize()
-            print(f"[CARRITO] Sabor actualizado: {item['nombre']} → {sabor}")
+            logger.debug(f"[CARRITO] Sabor actualizado: {item['nombre']} → {sabor}")
             return True
     return False
 
@@ -327,7 +330,16 @@ def parsear_confirmaciones_ia(respuesta: str) -> list:
     for m in patron.finditer(texto_expandido):
         nombre_ia = m.group(2).strip()
         cantidad  = int(m.group(1))
-        clave     = (normalizar(nombre_ia), cantidad)
+
+        # FIX: ignorar líneas de combo — la IA no debería generarlas, pero si
+        # lo hace igual (ej: "1x Combo del Lunes anotado"), el carrito no tiene
+        # ese ítem en el catálogo y el fuzzy match lo asignaría incorrectamente
+        # a otro producto (ej: "batido" por palabras en común), generando duplicados.
+        if "combo" in normalizar(nombre_ia):
+            logger.warning(f"[SYNC-IA] Ignorando confirmación de combo: {nombre_ia!r}")
+            continue
+
+        clave = (normalizar(nombre_ia), cantidad)
         if clave not in vistos:
             vistos.add(clave)
             resultado.append({"nombre_ia": nombre_ia, "cantidad": cantidad})
@@ -372,7 +384,7 @@ def sincronizar_carrito_desde_ia(telegram_id: str, confirmaciones: list):
         # Buscar en catálogo
         producto_match = _buscar_en_catalogo(nombre_norm)
         if not producto_match:
-            print(f"[SYNC-IA] No se encontró producto: {nombre_ia!r}")
+            logger.warning(f"[SYNC-IA] Producto no encontrado en catálogo: {nombre_ia!r}")
             continue
 
         # Resolver sabor final
@@ -417,16 +429,33 @@ def sincronizar_carrito_desde_ia(telegram_id: str, confirmaciones: list):
             None
         )
 
+        # Si no hay match exacto pero el ítem tiene sabor,
+        # buscar placeholder pendiente (mismo nombre, sin sabor) y actualizarlo
+        if not existente and item["sabor"]:
+            pendiente = next(
+                (i for i in carrito_ahora
+                 if normalizar(i["nombre"]) == item["nombre_norm"]
+                 and not i.get("sabor")),
+                None
+            )
+            if pendiente:
+                pendiente["sabor"]    = item["sabor"]
+                pendiente["cantidad"] = item["cantidad"]
+                pendiente["precio"]   = item["precio"]
+                logger.debug(f"[SYNC-IA] Placeholder actualizado con sabor: "
+                             f"{item['cantidad']}x {item['nombre']} ({item['sabor']})")
+                continue
+
         if existente:
             if existente["cantidad"] != item["cantidad"]:
                 existente["cantidad"] = item["cantidad"]
-                print(f"[SYNC-IA] Cantidad actualizada: {item['cantidad']}x {item['nombre']}"
-                      + (f" ({item['sabor']})" if item["sabor"] else ""))
+                logger.debug(f"[SYNC-IA] Cantidad actualizada: {item['cantidad']}x {item['nombre']}"
+                             + (f" ({item['sabor']})" if item["sabor"] else ""))
         else:
             agregar_item(telegram_id, item["nombre"], item["precio"],
                          item["cantidad"], item["categoria"], item["sabor"])
-            print(f"[SYNC-IA] Agregado: {item['cantidad']}x {item['nombre']}"
-                  + (f" ({item['sabor']})" if item["sabor"] else ""))
+            logger.debug(f"[SYNC-IA] Agregado: {item['cantidad']}x {item['nombre']}"
+                         + (f" ({item['sabor']})" if item["sabor"] else ""))
 
 
 def _limpiar_genericos_si_variante(telegram_id: str, items_nuevos: list):
@@ -458,8 +487,8 @@ def _limpiar_genericos_si_variante(telegram_id: str, items_nuevos: list):
         # Conservar el ítem a menos que sea un genérico puro de una categoría
         # que está recibiendo variantes específicas en este turno
         if cat in categorias_con_variante_nueva and nombre_n == base:
-            print(f"[SYNC-IA] Eliminando genérico '{item['nombre']}' "
-                  f"(reemplazado por variante específica de '{cat}')")
+            logger.debug(f"[SYNC-IA] Eliminando genérico '{item['nombre']}' "
+                      f"(reemplazado por variante específica de '{cat}')")
             continue
         nuevos.append(item)
 
@@ -499,12 +528,21 @@ def parsear_resumen_y_construir_carrito(telegram_id: str, resumen_texto: str) ->
         cantidad  = int(m.group(1))
         nombre_ia = m.group(2).strip()
 
+        # FIX: ignorar líneas de combo en el resumen.
+        # La IA no debería generarlas (instrucción en ai_prompt.py), pero si lo hace,
+        # el fuzzy match podría asignar "Combo del Lunes (Empanada + Batido)" a
+        # "batido con yogurt" por coincidencia de palabras, agregando un batido extra.
+        # Filtrar aquí garantiza que el carrito nunca tenga ítems fantasma de combo.
+        if "combo" in normalizar(nombre_ia):
+            logger.warning(f"[RESUMEN] Ignorando línea de combo: {nombre_ia!r}")
+            continue
+
         nombre_limpio, sabor_ia = _extraer_nombre_y_sabor(nombre_ia)
         nombre_norm = normalizar(nombre_limpio)
 
         producto_match = _buscar_en_catalogo(nombre_norm)
         if not producto_match:
-            print(f"[RESUMEN] Producto no encontrado en catálogo: {nombre_ia!r}")
+            logger.warning(f"[RESUMEN] Producto no encontrado en catálogo: {nombre_ia!r}")
             continue
 
         sabor_final = None
@@ -526,7 +564,7 @@ def parsear_resumen_y_construir_carrito(telegram_id: str, resumen_texto: str) ->
         })
 
     if not items_encontrados:
-        print(f"[RESUMEN] No se encontraron ítems parseables en el resumen IA.")
+        logger.warning("[RESUMEN] No se encontraron ítems parseables en el resumen IA.")
         return False
 
     # Reconstruir carrito limpio desde cero
@@ -535,8 +573,7 @@ def parsear_resumen_y_construir_carrito(telegram_id: str, resumen_texto: str) ->
         agregar_item(telegram_id, item["nombre"], item["precio"],
                      item["cantidad"], item["categoria"], item["sabor"])
         sabor_txt = f" ({item['sabor']})" if item["sabor"] else ""
-        print(f"[RESUMEN] ✅ {item['cantidad']}x {item['nombre']}{sabor_txt} — ${item['precio']:.2f}")
+        logger.debug(f"[RESUMEN] {item['cantidad']}x {item['nombre']}{sabor_txt} — ${item['precio']:.2f}")
 
-    print(f"[RESUMEN] Carrito reconstruido: {len(items_encontrados)} ítems | "
-          f"Total ${get_total(telegram_id):.2f}")
+    logger.info(f"[RESUMEN] Carrito reconstruido: {len(items_encontrados)} ítems | Total ${get_total(telegram_id):.2f}")
     return True

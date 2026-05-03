@@ -21,6 +21,8 @@
 # ACCESO A BD: exclusivamente a través de module_database.py
 # No se realiza ningún acceso directo a SQLite desde este módulo.
 
+import logging
+logger = logging.getLogger(__name__)
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -127,7 +129,7 @@ async def asignar_delivery(context,
     repartidores = get_repartidores_disponibles()
 
     if not repartidores:
-        print(f"[DELIVERY] Sin repartidores disponibles para orden {numero_orden}")
+        logger.warning(f"[DELIVERY] Sin repartidores disponibles para orden {numero_orden}")
         await context.bot.send_message(
             chat_id=ADMIN_CHAT_ID,
             text=(
@@ -158,7 +160,7 @@ async def asignar_delivery(context,
     delivery_id = delivery["telegram_id"]
     nombre_del  = delivery.get("nombre", "Repartidor")
 
-    print(f"[DELIVERY] Asignando orden {numero_orden} → delivery {delivery_id} ({nombre_del})")
+    logger.info(f"[DELIVERY] Asignando orden {numero_orden} → delivery {delivery_id} ({nombre_del})")
 
     pedidos_tmp.setdefault(telegram_cliente, {})["delivery_id_pendiente"] = delivery_id
 
@@ -225,7 +227,7 @@ async def recordatorio_aceptacion_delivery(context: ContextTypes.DEFAULT_TYPE) -
     if entrega and entrega.get("telegram_delivery"):
         return
 
-    print(f"[DELIVERY] Sin respuesta de {delivery_id} — intento {intento}/{DELIVERY_MAX_RECORDATORIOS}")
+    logger.info(f"[DELIVERY] Sin respuesta de {delivery_id} — intento {intento}/{DELIVERY_MAX_RECORDATORIOS}")
 
     if intento >= DELIVERY_MAX_RECORDATORIOS:
         await context.bot.send_message(
@@ -440,7 +442,7 @@ async def notificar_delivery_pedido_listo(context,
     """
     entrega = get_entrega(numero_orden)
     if not entrega:
-        print(f"[DELIVERY] No se encontró registro de entrega para orden {numero_orden}")
+        logger.error(f"[DELIVERY] No se encontró registro de entrega para orden {numero_orden}")
         await context.bot.send_message(
             chat_id=ADMIN_CHAT_ID,
             text=(
@@ -452,7 +454,7 @@ async def notificar_delivery_pedido_listo(context,
 
     delivery_id = entrega.get("telegram_delivery")
     if not delivery_id:
-        print(f"[DELIVERY] No hay delivery asignado para orden {numero_orden}")
+        logger.warning(f"[DELIVERY] No hay delivery asignado para orden {numero_orden}")
         await context.bot.send_message(
             chat_id=ADMIN_CHAT_ID,
             text=(

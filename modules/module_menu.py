@@ -127,9 +127,16 @@ def _formato_grupo_cliente(grupo: str, productos: list) -> str:
             opciones.append(f"{corto} ${p['precio']:.2f}")
         lineas.append("  " + " | ".join(opciones))
         categoria = _categoria_de_grupo(grupo)
-        sabores = get_sabores(categoria, solo_activos=True)
-        if sabores:
-            lineas.append("  Sabores: " + ", ".join(sabores))
+        sabores_activos = get_sabores(categoria, solo_activos=True)       # lista de strings
+        todos           = get_sabores(categoria, solo_activos=False)      # lista de dicts
+        sabores_inactivos = [
+            s["sabor"] for s in todos
+            if isinstance(s, dict) and not s["activo"]
+        ]
+        if sabores_activos:
+            lineas.append("  Sabores: " + ", ".join(sabores_activos))
+        if sabores_inactivos:
+            lineas.append("  Agotados hoy: " + ", ".join(s + " ❌" for s in sabores_inactivos))
     else:
         for p in productos:
             lineas.append(f"  • {p['nombre']} — *${p['precio']:.2f}*")
@@ -293,8 +300,85 @@ def get_menu_texto_para_ia() -> str:
     return "\n".join(lineas)
 
 
+def get_menu_compacto_para_ia() -> str:
+    """
+    Versión compacta del menú inyectada en TODOS los mensajes de la IA.
+
+    OBJETIVO: Reducir el uso de tokens de ~800 (menú completo) a ~150 (compacto).
+    La IA siempre sabe qué categorías y precios existen, y cuándo el cliente
+    pregunta por una sección específica se inyecta además el detalle de esa sección.
+
+    FORMATO: Una línea por categoría con precios y sabores disponibles.
+    Los sabores inactivos se omiten — la IA solo ofrecerá los disponibles.
+    """
+    agrupado = _agrupar_productos(solo_activos=True)
+
+    try:
+        sabores_todos    = get_sabores_todos()
+        sabores_inactivos: dict = {}
+        for cat in ["granizado", "jugo", "batido"]:
+            todos = get_sabores(cat, solo_activos=False)
+            inact = [s["sabor"] for s in todos if isinstance(s, dict) and not s["activo"]]
+            if inact:
+                sabores_inactivos[cat] = inact
+    except Exception:
+        sabores_todos    = {}
+        sabores_inactivos = {}
+
+    lineas = ["MENÚ RODAVI BAR (resumen — para detalle de una sección el sistema lo inyecta automáticamente):"]
+
+    for grupo, productos in agrupado.items():
+        nombre_g = _nombre_grupo(grupo)
+
+        if grupo in GRUPOS_CON_SABORES:
+            # Granizados / Jugos / Batidos: mostrar tamaños + sabores
+            opciones  = []
+            for p in productos:
+                corto = p["nombre"]
+                for pref in ["Granizado ", "Jugo Natural", "Batido con Leche", "Batido con Yogurt", "Batido "]:
+                    corto = corto.replace(pref, "").strip()
+                opciones.append(f"{corto or p['nombre']} ${p['precio']:.2f}")
+            opciones_str = " | ".join(opciones)
+
+            categoria       = _categoria_de_grupo(grupo)
+            activos         = sabores_todos.get(categoria, [])
+            inact_cat       = sabores_inactivos.get(categoria, [])
+            sabores_str     = ", ".join(activos) if activos else "sin sabores activos"
+            inact_str       = f" | Agotados: {', '.join(inact_cat)}" if inact_cat else ""
+            lineas.append(f"- {nombre_g}: {opciones_str} — Sabores: {sabores_str}{inact_str}")
+
+        else:
+            # Micheladas, empanadas, tostadas, bebidas calientes: nombre + precio
+            items = " | ".join(f"{p['nombre']} ${p['precio']:.2f}" for p in productos)
+            lineas.append(f"- {nombre_g}: {items}")
+
+    return "\n".join(lineas)
+
+
+def get_seccion_para_ia(grupo: str) -> str:
+    """
+    Devuelve el detalle completo de UNA sección del menú para inyectar
+    cuando el cliente pregunta específicamente por esa categoría.
+
+    Parámetros:
+        grupo : clave del grupo según GRUPOS_MENU_ORDEN
+                (ej: 'micheladas_especiales', 'granizados', 'empanadas')
+
+    Retorna cadena vacía si el grupo no existe o no tiene productos activos.
+    """
+    agrupado = _agrupar_productos(solo_activos=True)
+    productos = agrupado.get(grupo, [])
+    if not productos:
+        return ""
+    return _formato_grupo_cliente(grupo, productos)
+
+
 if __name__ == "__main__":
     print("=== MENU CLIENTE ===")
     print(get_menu_texto())
-    print("\n=== MENU IA ===")
+    print("\n=== MENU IA (COMPLETO) ===")
     print(get_menu_texto_para_ia())
+    print("\n=== MENU IA (COMPACTO) ===")
+    print(get_menu_compacto_para_ia())
+    print("\n=== SECCIÓN GRANIZADOS ===")
+    print(get_seccion_para_ia("granizados"))

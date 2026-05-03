@@ -1,0 +1,82 @@
+Promos configuradas (todas están bien en el código):
+
+Lunes: Empanada + Batido por $2.00
+Martes: Empanada + Café por $1.00
+Miércoles: 3 Granizados pequeños por $4.00
+Jueves: 3 Batidos por $4.00
+Viernes y Sábado:3 Micheladas Especiales + 1 gratis
+Domingo: Happy Hour 14:00–16:00: Tostada gratis en compras de $8+
+
+> RODAVI BAR:
+🖼 COMPROBANTE DE PAGO
+Orden: RDB-20260412-C6FB
+Total: $5.00
+Metodo: transferencia
+Tipo: domicilio
+Cliente ID: 8334238570
+---
+📋 RESUMEN DE TU PEDIDO
+Orden: RDB-20260412-C6FB
+---
+• 1x Michelada Tradicional Pequeña — $3.00
+• 1x Tostada De Queso — $0.75
+• 1x Jugo Natural (Maracuyá) — $1.25
+---
+Total: $5.00
+Tiempo estimado: ~5 min
+
+PAGO CONFIRMADO
+
+> RODAVI BAR:
+🛵 NUEVA ENTREGA DISPONIBLE
+━━━━━━━━━━━━━━━━━━━━━
+🔖 Orden: RDB-20260412-C6FB
+📍 Dirección: Federico Páez edificio naranja
+🗺️ Maps: https://www.google.com/maps?q=-0.784609,-80.234896
+
+📋 RESUMEN DE TU PEDIDO
+Orden: RDB-20260412-C6FB
+---
+• 1x Michelada Tradicional Pequeña — $3.00
+• 1x Tostada De Queso — $0.75
+• 1x Jugo Natural (Maracuyá) — $1.25
+---
+Total: $5.00
+Tiempo estimado: ~5 min
+
+Acepta para continuar. Si no respondes en 5 minutos se asignará a otro repartidor.
+
+✅ Aceptaste esta entrega.
+
+> RODAVI BAR:
+Perfecto! Aceptaste la orden RDB-20260412-C6FB.
+
+¿Cuánto vas a cobrar por esta entrega?
+Escribe solo el valor en dólares. Ejemplo: 1.50
+
+> José Luis:
+1
+
+> RODAVI BAR:
+¡Hola José Luis! ¿En qué puedo ayudarte hoy? ¿Quieres ver nuestro menú?
+
+> José Luis:
+1.50
+
+
+
+PS C:\rodavi_bar_bot> python main_bot.py
+[INFO] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+[INFO] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+[INFO] modules.module_database: Base de datos inicializada correctamente
+[INFO] __main__: RODAVI BAR Bot iniciado correctamente.
+[INFO] __main__: Presiona Ctrl+C para detener.
+[INFO] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+[INFO] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.75
+[INFO] handler_botones: [CALLBACK tipo_servicio] llevar — cliente: 8334238570
+[INFO] flow_manager: [TIPO] Elegido: llevar — Orden: RDB-20260412-D84D — Cliente: 8334238570
+[INFO] modules.module_cart: [RESUMEN] Carrito reconstruido: 3 ítems | Total $5.00
+[INFO] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 8334238570
+[INFO] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260412-C6FB — Cliente: 8334238570
+[INFO] handler_texto: [DOMICILIO] Dirección de entrega guardada para 8334238570
+[INFO] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260412-C6FB → delivery 1979920742 (Juan Quiroz)

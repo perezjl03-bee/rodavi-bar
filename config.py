@@ -36,7 +36,8 @@ REPORTS_PATH      = str(BASE_DIR / 'reports')
 MEDIA_PATH        = str(BASE_DIR / 'media' / 'menu_images') + os.sep
 
 # Modelo IA
-GROQ_MODEL = 'llama-3.1-8b-instant'
+# GROQ_MODEL = 'llama-3.1-8b-instant'
+GROQ_MODEL = 'llama-3.3-70b-versatile'
 
 # Tiempos de espera (en segundos)
 PAGO_ESPERA_INICIAL   = 300   # 5 min antes del primer recordatorio de comprobante

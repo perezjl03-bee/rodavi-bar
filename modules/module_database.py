@@ -1,6 +1,8 @@
 # module_database.py — Base de datos SQLite RODAVI BAR
 # REGLA: Nada se borra. Todo queda grabado para auditoría.
+import logging
 import sqlite3
+logger = logging.getLogger(__name__)
 import os
 import sys
 import json
@@ -174,6 +176,18 @@ def init_database():
         fecha_registro TEXT DEFAULT CURRENT_TIMESTAMP
     )''')
 
+    # Estado persistente de sesión por cliente.
+    # Permite recuperar el flujo si el bot se reinicia en medio de un pedido.
+    # Se usa UPSERT para actualizar el mismo registro en cada cambio de estado.
+    # Se borra al iniciar una nueva sesión (nueva_sesion() en flow_manager.py).
+    # NO es auditoría: solo guarda el estado más reciente, no el historial.
+    c.execute('''CREATE TABLE IF NOT EXISTS sesiones_activas (
+        telegram_id TEXT PRIMARY KEY,
+        estado TEXT NOT NULL,
+        pedido_tmp TEXT DEFAULT '{}',
+        actualizado TEXT DEFAULT CURRENT_TIMESTAMP
+    )''')
+
     conn.commit()
 
     _migrar_columnas(conn)
@@ -186,7 +200,10 @@ def init_database():
 
     _auto_sincronizar_productos()
 
-    print('Base de datos inicializada correctamente')
+    from modules.module_marketing import init_marketing_db
+    init_marketing_db()
+
+    logger.info('Base de datos inicializada correctamente')
 
 
 def _migrar_columnas(conn):
@@ -198,6 +215,9 @@ def _migrar_columnas(conn):
         # grupo identifica la sección del menú (ej: micheladas_clasicas, micheladas_especiales).
         # Permite agrupar y ordenar el menú sin depender del menu.json.
         "ALTER TABLE productos_config ADD COLUMN grupo TEXT",
+        # sesiones_activas: columna actualizado agregada después de la primera versión.
+        # Necesaria para expirar sesiones antiguas en get_sesion().
+        "ALTER TABLE sesiones_activas ADD COLUMN actualizado TEXT DEFAULT CURRENT_TIMESTAMP",
     ]
     for sql in migraciones:
         try:
@@ -384,10 +404,10 @@ def _inicializar_productos_default():
             )
             insertados += 1
         except Exception as e:
-            print(f"[DB] Error insertando {codigo}: {e}")
+            logger.error(f"[DB] Error insertando {codigo}: {e}")
     conn.commit()
     conn.close()
-    print(f"[DB] {insertados} productos inicializados desde datos internos")
+    logger.info(f"[DB] {insertados} productos inicializados desde datos internos")
 
 
 def _inicializar_horarios(c, conn):
@@ -441,7 +461,7 @@ def _inicializar_sabores(c, conn):
             except Exception:
                 pass
     conn.commit()
-    print(f"[DB] {insertados} sabores inicializados desde datos internos")
+    logger.info(f"[DB] {insertados} sabores inicializados desde datos internos")
 
 
 # ─────────────────────────────────────────────
@@ -721,7 +741,7 @@ def crear_entrega(numero_orden, telegram_delivery, direccion, lat=None, lon=None
         conn.commit()
         return True
     except Exception as e:
-        print(f"[DB] Error creando entrega: {e}")
+        logger.error(f"[DB] Error creando entrega: {e}")
         return False
     finally:
         conn.close()
@@ -777,7 +797,7 @@ def crear_o_actualizar_entrega(numero_orden: str, telegram_delivery: str,
         conn.commit()
         return True
     except Exception as e:
-        print(f"[DB] Error en crear_o_actualizar_entrega: {e}")
+        logger.error(f"[DB] Error en crear_o_actualizar_entrega: {e}")
         return False
     finally:
         conn.close()
@@ -803,10 +823,9 @@ def pre_guardar_ubicacion_entrega(numero_orden: str, direccion: str,
                 (numero_orden, direccion, lat, lon)
             )
         conn.commit()
-        print(f"[DB] Ubicación pre-guardada para orden {numero_orden}: "
-              f"lat={lat:.6f}, lon={lon:.6f}")
+        logger.debug(f"[DB] Ubicación pre-guardada para orden {numero_orden}: lat={lat:.6f}, lon={lon:.6f}")
     except Exception as e:
-        print(f"[DB] Error pre-guardando ubicación: {e}")
+        logger.error(f"[DB] Error pre-guardando ubicación: {e}")
     finally:
         conn.close()
 
@@ -904,7 +923,7 @@ def insertar_producto_nuevo(nombre, categoria, precio, descripcion="",
         conn.commit()
         return codigo
     except Exception as e:
-        print(f"[DB] Error insertando producto: {e}")
+        logger.error(f"[DB] Error insertando producto: {e}")
         return None
     finally:
         conn.close()
@@ -932,7 +951,7 @@ def sincronizar_productos_desde_menu(menu_path=None):
     from config import MEDIA_PATH
     ruta = menu_path or str(Path(__file__).resolve().parent.parent / 'data' / 'menu.json')
     if not os.path.exists(ruta):
-        print(f"[DB] menu.json no encontrado en {ruta}. Nada que migrar.")
+        logger.info(f"[DB] menu.json no encontrado en {ruta}. Nada que migrar.")
         return 0
     with open(ruta, "r", encoding="utf-8") as f:
         menu = json.load(f)
@@ -969,7 +988,7 @@ def sincronizar_productos_desde_menu(menu_path=None):
             insertados += 1
     conn.commit()
     conn.close()
-    print(f"[DB] Migración desde menu.json: {insertados} productos nuevos insertados.")
+    logger.info(f"[DB] Migración desde menu.json: {insertados} productos nuevos insertados.")
     return insertados
 
 
@@ -1051,7 +1070,7 @@ def guardar_direccion_cliente(telegram_id: str, direccion: str,
         row = c.fetchone()
         return row["id"] if row else None
     except Exception as e:
-        print(f"[DB] Error guardando dirección: {e}")
+        logger.error(f"[DB] Error guardando dirección: {e}")
         return None
     finally:
         conn.close()
@@ -1072,7 +1091,7 @@ def actualizar_ubicacion_direccion(dir_id: int, lat: float, lon: float) -> bool:
         conn.commit()
         return True
     except Exception as e:
-        print(f"[DB] Error actualizando ubicación de dirección: {e}")
+        logger.error(f"[DB] Error actualizando ubicación de dirección: {e}")
         return False
     finally:
         conn.close()
@@ -1124,10 +1143,143 @@ def migrar_direccion_legacy(telegram_id: str) -> bool:
         u["ubicacion_lon"]
     )
     if nuevo_id:
-        print(f"[DB] Dirección legacy migrada para {telegram_id} → ID {nuevo_id}: "
-              f"{u['direccion'][:50]}")
+        logger.info(f"[DB] Dirección legacy migrada para {telegram_id} → ID {nuevo_id}: {u['direccion'][:50]}")
         return True
     return False
+
+
+# ─────────────────────────────────────────────
+# FUNCIONES — sesiones_activas
+#
+# Persistencia del estado de conversación entre reinicios del bot.
+# Permite que un cliente en medio de un pedido pueda retomar el flujo
+# exactamente donde lo dejó si el bot se reinicia.
+#
+# DISEÑO:
+#   guardar_sesion()          → UPSERT en cada cambio de estado significativo
+#   get_sesion()              → lee el último estado; ignora sesiones >24h
+#   eliminar_sesion()         → llamada desde nueva_sesion() en flow_manager.py
+#   get_historial_conversacion() → últimos N mensajes en formato Groq
+#
+# NOTA: eliminar_sesion() es la ÚNICA función en este módulo que borra datos.
+# Las sesiones son temporales y no forman parte de la auditoría del negocio.
+# ─────────────────────────────────────────────
+
+def guardar_sesion(telegram_id: str, estado: str, pedido_tmp_json: str) -> None:
+    """
+    Guarda o actualiza el estado de sesión del cliente (UPSERT).
+    Se llama desde _guardar_sesion_bd() en flow_manager.py en cada cambio
+    de estado que vale la pena persistir (_ESTADOS_PERSISTIBLES).
+    """
+    from datetime import datetime
+    conn = get_connection()
+    try:
+        conn.execute(
+            """INSERT OR REPLACE INTO sesiones_activas
+               (telegram_id, estado, pedido_tmp, actualizado)
+               VALUES (?, ?, ?, ?)""",
+            (str(telegram_id), estado,
+             pedido_tmp_json or "{}",
+             datetime.now().isoformat())
+        )
+        conn.commit()
+    except Exception as e:
+        logger.error(f"[DB] Error guardando sesión para {telegram_id}: {e}")
+    finally:
+        conn.close()
+
+
+def get_sesion(telegram_id: str) -> dict | None:
+    """
+    Recupera el estado de sesión guardado.
+    Retorna dict con 'estado' y 'pedido_tmp', o None si:
+      - No existe el registro
+      - El registro tiene más de 24 horas (flujo expirado)
+    """
+    from datetime import datetime, timedelta
+    conn = get_connection()
+    c = conn.cursor()
+    try:
+        c.execute(
+            "SELECT estado, pedido_tmp, actualizado FROM sesiones_activas WHERE telegram_id = ?",
+            (str(telegram_id),)
+        )
+        row = c.fetchone()
+        if not row:
+            return None
+        # Ignorar sesiones muy antiguas — el flujo ya expiró naturalmente
+        try:
+            actualizado = datetime.fromisoformat(row["actualizado"])
+            if datetime.now() - actualizado > timedelta(hours=24):
+                logger.info(f"[DB] Sesión de {telegram_id} expirada (>24h), ignorando.")
+                return None
+        except Exception:
+            pass  # timestamp malformado: igual retornamos la sesión
+        return {
+            "estado":     row["estado"],
+            "pedido_tmp": row["pedido_tmp"] or "{}",
+        }
+    except Exception as e:
+        logger.error(f"[DB] Error leyendo sesión de {telegram_id}: {e}")
+        return None
+    finally:
+        conn.close()
+
+
+def eliminar_sesion(telegram_id: str) -> None:
+    """
+    Elimina la sesión persistida del cliente.
+    Se llama desde nueva_sesion() en flow_manager.py cuando el cliente
+    inicia un pedido nuevo o escribe /start.
+    Es la única función que elimina datos en este módulo.
+    """
+    conn = get_connection()
+    try:
+        conn.execute(
+            "DELETE FROM sesiones_activas WHERE telegram_id = ?",
+            (str(telegram_id),)
+        )
+        conn.commit()
+    except Exception as e:
+        logger.error(f"[DB] Error eliminando sesión de {telegram_id}: {e}")
+    finally:
+        conn.close()
+
+
+def get_historial_conversacion(telegram_id: str, limite: int = 6) -> list:
+    """
+    Recupera los últimos N mensajes de la tabla conversaciones y los convierte
+    al formato que espera Groq: [{role: "user"/"assistant", content: str}, ...]
+
+    Usado por _restaurar_sesion_si_necesario() en flow_manager.py para
+    reconstituir el historial en memoria después de un reinicio del bot.
+
+    Los mensajes se recuperan en DESC para tomar los más recientes y luego
+    se invierten para entregarlos en orden cronológico (el que espera Groq).
+    """
+    conn = get_connection()
+    c = conn.cursor()
+    try:
+        c.execute(
+            """SELECT mensaje, es_bot FROM conversaciones
+               WHERE telegram_id = ?
+               ORDER BY id DESC
+               LIMIT ?""",
+            (str(telegram_id), limite)
+        )
+        rows = c.fetchall()
+    except Exception as e:
+        logger.error(f"[DB] Error leyendo historial de {telegram_id}: {e}")
+        return []
+    finally:
+        conn.close()
+
+    # Revertir a orden cronológico (más antiguo primero)
+    historial = []
+    for row in reversed(rows):
+        role = "assistant" if row["es_bot"] else "user"
+        historial.append({"role": role, "content": row["mensaje"]})
+    return historial
 
 
 if __name__ == '__main__':

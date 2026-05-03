@@ -5,6 +5,8 @@
 #   3. Registro de auditoría en BD para acciones sensibles
 #   4. Validaciones específicas: confirmar pago, despachar pedido
 
+import logging
+logger = logging.getLogger(__name__)
 import sqlite3
 import os
 import json
@@ -172,7 +174,7 @@ def check_rate_limit(telegram_id: str) -> tuple[bool, int]:
         if ahora < bloqueado_hasta:
             segundos_restantes = int((bloqueado_hasta - ahora).total_seconds())
             conn.close()
-            print(f"[SECURITY] Spam bloqueado: {tid} — {segundos_restantes}s restantes")
+            logger.info(f"[SECURITY] Spam bloqueado: {tid} — {segundos_restantes}s restantes")
             return False, segundos_restantes
         else:
             # Bloqueo expirado: resetear
@@ -224,7 +226,7 @@ def check_rate_limit(telegram_id: str) -> tuple[bool, int]:
         log_accion(tid, "spam_detectado",
                    {"mensajes_en_ventana": nuevo_contador,
                     "bloqueado_hasta": bloqueado_hasta.isoformat()})
-        print(f"[SECURITY] Spam detectado y bloqueado: {tid}")
+        logger.warning(f"[SECURITY] Spam detectado y bloqueado: {tid}")
         return False, BLOQUEO_DURACION
 
     # Dentro del límite: incrementar contador
@@ -247,7 +249,7 @@ def desbloquear_usuario(telegram_id: str):
     conn.commit()
     conn.close()
     log_accion(telegram_id, "usuario_desbloqueado_manualmente", {})
-    print(f"[SECURITY] Usuario desbloqueado manualmente: {telegram_id}")
+    logger.info(f"[SECURITY] Usuario desbloqueado manualmente: {telegram_id}")
 
 
 # ─────────────────────────────────────────────
@@ -278,7 +280,7 @@ def log_accion(telegram_id: str, accion: str, detalle: dict = None):
         conn.close()
     except Exception as e:
         # Nunca debe romper el flujo principal
-        print(f"[SECURITY] Error al registrar auditoría: {e}")
+        logger.error(f"[SECURITY] Error al registrar auditoría: {e}")
 
 
 def get_auditoria(telegram_id: str = None, limite: int = 50) -> list[dict]:

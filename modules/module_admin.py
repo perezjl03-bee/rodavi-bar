@@ -17,6 +17,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+# Invalidar caché del menú cuando el admin cambia productos.
+# Función wrapper para evitar importación circular en el arranque.
+def _invalidar_menu():
+    try:
+        from modules.module_ai_waiter import invalidar_cache_menu
+        invalidar_cache_menu()
+    except Exception:
+        pass
+
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 
@@ -541,7 +550,9 @@ async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYP
             return True
         exito = actualizar_campo_producto(param, "precio", v, tid)
         context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
-        if exito: log_accion(tid, "precio_actualizado", {"codigo": param, "precio": v})
+        if exito:
+            log_accion(tid, "precio_actualizado", {"codigo": param, "precio": v})
+            _invalidar_menu()
         await update.message.reply_text(
             (f"Precio actualizado: *${v:.2f}*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
             parse_mode="Markdown")
@@ -550,7 +561,9 @@ async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYP
     if estado == "esperando_descripcion":
         exito = actualizar_campo_producto(param, "descripcion", texto, tid)
         context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
-        if exito: log_accion(tid, "descripcion_actualizada", {"codigo": param})
+        if exito:
+            log_accion(tid, "descripcion_actualizada", {"codigo": param})
+            _invalidar_menu()
         await update.message.reply_text(
             ("Caracteristicas actualizadas." if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
             parse_mode="Markdown")
@@ -562,7 +575,9 @@ async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYP
             return True
         exito = actualizar_campo_producto(param, "nombre", texto, tid)
         context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
-        if exito: log_accion(tid, "producto_nombre_actualizado", {"codigo": param, "nuevo": texto})
+        if exito:
+            log_accion(tid, "producto_nombre_actualizado", {"codigo": param, "nuevo": texto})
+            _invalidar_menu()
         await update.message.reply_text(
             (f"Nombre actualizado: *{texto}*" if exito else "No se pudo actualizar.") + "\n\nUsa /admin.",
             parse_mode="Markdown")
@@ -966,6 +981,7 @@ async def _toggle_prod_rapido(query, tid, codigo):
     nuevo = not bool(p["activo"])
     activar_desactivar_producto(codigo, nuevo, tid)
     log_accion(tid, "producto_toggle", {"codigo": codigo, "activo": nuevo})
+    _invalidar_menu()
     await query.answer(f"{p['nombre']} → {'ACTIVADO' if nuevo else 'INACTIVADO'}", show_alert=True)
     await _pant_prod_inact(query, tid)
 
@@ -1039,6 +1055,7 @@ async def _toggle_prod(query, tid, codigo):
     nuevo = not bool(p["activo"])
     activar_desactivar_producto(codigo, nuevo, tid)
     log_accion(tid, "producto_toggle", {"codigo": codigo, "activo": nuevo})
+    _invalidar_menu()
     await _resp(query, f"Producto *{p['nombre']}* {'activado' if nuevo else 'desactivado'}.",
                 _kbd([[_btn_v(f"prod_cat|{p.get('grupo') or p.get('categoria', '')}")]]))
 
@@ -1056,6 +1073,7 @@ async def _guardar_prod_nuevo(query, context, tid):
     codigo = insertar_producto_nuevo(nombre, categoria, precio, desc, costo, tiempo, imagen, activo, tid, grupo)
     if codigo:
         log_accion(tid, "producto_nuevo", {"codigo": codigo, "nombre": nombre})
+        _invalidar_menu()
         await _resp(query,
             f"*Producto registrado*\n━━━━━━━━━━━━━━━━━━━━━\n"
             f"Nombre: *{nombre}*\nSeccion: {grupo_n}\nPrecio: *${precio:.2f}*\n"

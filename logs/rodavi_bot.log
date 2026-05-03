@@ -1,0 +1,978 @@
+2026-04-04 00:05:31 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-04 00:05:31 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-04 00:05:32 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente...
+2026-04-04 00:05:32 [INFO    ] __main__: Presiona Ctrl+C para detener
+2026-04-04 00:05:32 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-04 00:08:08 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Pequeña
+2026-04-04 00:08:53 [DEBUG   ] modules.module_cart: [SYNC-IA] Cantidad actualizada: 2x Michelada Tradicional Pequeña
+2026-04-04 00:10:17 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente ha pedido 2 micheladas tradicionales pequeñas. No...'
+2026-04-04 00:10:40 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 2 micheladas tradicionales pequeñas, especí...'
+2026-04-04 00:11:18 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 2 micheladas tradicionales pequeñas. No se ...'
+2026-04-04 00:12:03 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 10 msgs → 'El cliente pidió 2 micheladas tradicionales pequeñas. No se ...'
+2026-04-04 00:13:05 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 12 msgs → 'El cliente pidió 2 micheladas tradicionales pequeñas y 2 gra...'
+2026-04-04 00:14:17 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 14 msgs → 'El cliente pidió 2 micheladas tradicionales pequeñas y 2 gra...'
+2026-04-04 00:14:43 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 16 msgs → 'El cliente pidió 2 micheladas tradicionales pequeñas y 2 gra...'
+2026-04-04 01:01:12 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-04 01:01:12 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-04 01:01:13 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente...
+2026-04-04 01:01:13 [INFO    ] __main__: Presiona Ctrl+C para detener
+2026-04-04 01:01:13 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-04 01:02:18 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Granizado Pequeño (Mango)
+2026-04-04 01:04:27 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña
+2026-04-04 01:04:38 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente pidió 2 granizados pequeños de mango. No se menci...'
+2026-04-04 01:06:03 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 2 granizados pequeños de mango. No se menci...'
+2026-04-04 01:06:43 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 2 granizados pequeños de mango y 2 michelad...'
+2026-04-04 01:07:54 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 10 msgs → 'El cliente pidió 2 granizados pequeños de mango y 2 michelad...'
+2026-04-04 01:08:29 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 12 msgs → 'El cliente pidió 2 granizados pequeños de mango y 2 michelad...'
+2026-04-04 07:16:24 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-04 07:16:24 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-04 07:16:25 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-04 07:16:25 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-04 07:16:25 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-04 07:17:58 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña
+2026-04-04 07:19:26 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Granizado Pequeño (Mango)
+2026-04-04 07:20:12 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Tradicional Pequeña — $3.00
+2026-04-04 07:20:12 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Granizado Pequeño (Mango) — $1.50
+2026-04-04 07:20:12 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $9.00
+2026-04-04 07:20:13 [ERROR   ] modules.module_database: [DB] Error guardando sesión para 1979920742: table sesiones_activas has no column named actualizado
+2026-04-04 07:20:56 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-04 07:20:57 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260404-E575 — Cliente: 1979920742
+2026-04-04 07:21:06 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] deuna — cliente: 1979920742
+2026-04-04 07:21:07 [ERROR   ] modules.module_database: [DB] Error guardando sesión para 1979920742: table sesiones_activas has no column named actualizado
+2026-04-04 07:21:57 [ERROR   ] modules.module_database: [DB] Error guardando sesión para 1979920742: table sesiones_activas has no column named actualizado
+2026-04-04 07:22:22 [ERROR   ] modules.module_database: [DB] Error guardando sesión para 1979920742: table sesiones_activas has no column named actualizado
+2026-04-04 07:22:39 [ERROR   ] modules.module_database: [DB] Error guardando sesión para 1979920742: table sesiones_activas has no column named actualizado
+2026-04-04 07:23:04 [ERROR   ] modules.module_database: [DB] Error guardando sesión para 1979920742: table sesiones_activas has no column named actualizado
+2026-04-04 07:35:40 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-04 07:35:40 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-04 07:35:41 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-04 07:35:41 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-04 07:35:41 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-04 07:39:16 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente mostró interés en la Michelada Luna Azul, una mic...'
+2026-04-04 07:39:57 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 2 Michelada Luna Azul, que es una michelada...'
+2026-04-04 07:41:00 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 2 Micheladas Luna Azul, que son micheladas ...'
+2026-04-04 07:41:18 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 10 msgs → 'El cliente pidió 2 Micheladas Luna Azul, que son una especie...'
+2026-04-04 07:41:58 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Granizado Mediano (Guanábana)
+2026-04-04 07:42:07 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 12 msgs → 'El cliente pidió 2 Micheladas Luna Azul, que son una especie...'
+2026-04-04 07:42:47 [WARNING ] handler_texto: [SAFETY NET] Despedida sin resumen — forzando resumen. Cliente: 1979920742
+2026-04-04 07:43:36 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 14 msgs → 'El cliente pidió 2 Micheladas Luna Azul y luego cambió a 2 g...'
+2026-04-04 07:43:38 [INFO    ] handler_texto: [IMAGEN] Enviada: C:\rodavi_bar_bot\media\menu_images\michelada_luna_azul.jpg
+2026-04-04 07:44:06 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 16 msgs → 'El cliente pidió 2 Micheladas Luna Azul y luego cambió a 2 g...'
+2026-04-04 07:44:44 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 18 msgs → 'El cliente pidió 2 Micheladas Luna Azul y 2 Granizados de Gu...'
+2026-04-04 08:56:22 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-04 08:56:22 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-04 08:56:23 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-04 08:56:23 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-04 08:56:23 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-04 08:58:54 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Luna Azul
+2026-04-04 09:00:39 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Granizado Pequeño (Fresa)
+2026-04-04 09:00:46 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente mostró interés en la Michelada Luna Azul, que tie...'
+2026-04-04 09:01:24 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Luna Azul — $3.50
+2026-04-04 09:01:24 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Granizado Pequeño (Fresa) — $1.50
+2026-04-04 09:01:24 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $10.00
+2026-04-04 09:01:48 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 1979920742
+2026-04-04 09:01:49 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260404-D3A7 — Cliente: 1979920742
+2026-04-04 09:01:56 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 2 Michelada Luna Azul, una de las opciones ...'
+2026-04-04 09:04:14 [DEBUG   ] modules.module_database: [DB] Ubicación pre-guardada para orden RDB-20260404-D3A7: lat=-0.784582, lon=-80.234985
+2026-04-04 09:04:14 [INFO    ] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260404-D3A7 → delivery 1979920742 (Juan Quiroz)
+2026-04-04 09:06:22 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Gracias'
+2026-04-05 09:30:52 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-05 09:30:52 [INFO    ] modules.module_marketing: [MARKETING] 6 promociones base inicializadas.
+2026-04-05 09:30:52 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-05 09:30:52 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-05 09:30:53 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-05 09:30:53 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-05 09:30:53 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-05 09:30:53 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-05 09:32:23 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Pequeña
+2026-04-05 09:32:23 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 09:34:04 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada Hawaiana
+2026-04-05 09:34:04 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 09:34:54 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Pequeña — $3.00
+2026-04-05 09:34:54 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada Hawaiana — $1.00
+2026-04-05 09:34:54 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.00
+2026-04-05 09:35:13 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-05 09:35:13 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260405-B237 — Cliente: 1979920742
+2026-04-05 09:35:32 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] deuna — cliente: 1979920742
+2026-04-05 09:38:09 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Gracias'
+2026-04-05 19:59:59 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-05 19:59:59 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-05 19:59:59 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-05 20:00:00 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-05 20:00:00 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-05 20:00:01 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-05 20:00:01 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-05 20:01:16 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Pequeña
+2026-04-05 20:01:16 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 20:02:41 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada Hawaiana
+2026-04-05 20:02:41 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 20:03:30 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Pequeña — $3.00
+2026-04-05 20:03:30 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada Hawaiana — $1.00
+2026-04-05 20:03:30 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.00
+2026-04-05 20:05:09 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-05 20:05:09 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-05 20:05:09 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-05 20:05:10 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-05 20:05:10 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-05 20:05:10 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-05 20:05:10 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-05 20:05:45 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña
+2026-04-05 20:05:45 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Grande
+2026-04-05 20:05:45 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 20:08:22 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada Hawaiana
+2026-04-05 20:08:22 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 20:10:24 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente solicitó ver el menú de micheladas y se le mostra...'
+2026-04-05 20:10:25 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Jugo Natural (Maracuyá)
+2026-04-05 20:10:25 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 20:10:33 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente mostró interés en el menú de micheladas y luego c...'
+2026-04-05 20:11:25 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada Hawaiana — $1.00
+2026-04-05 20:11:25 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Jugo Natural (Maracuyá) — $1.25
+2026-04-05 20:11:25 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $3.25
+2026-04-05 20:11:47 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-05 20:11:47 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260405-E654 — Cliente: 1979920742
+2026-04-05 20:11:52 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 1979920742
+2026-04-05 20:13:01 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Gracias'
+2026-04-05 20:34:40 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-05 20:34:40 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-05 20:34:40 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-05 20:34:41 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-05 20:34:41 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-05 20:34:41 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-05 20:34:41 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-05 20:36:46 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña
+2026-04-05 20:36:46 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 20:38:29 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Granizado Pequeño (Mora)
+2026-04-05 20:38:29 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-05 20:41:21 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Tradicional Pequeña — $3.00
+2026-04-05 20:41:21 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Granizado Pequeño (Mora) — $1.50
+2026-04-05 20:41:21 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Tostada Mixta — $1.25
+2026-04-05 20:41:21 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 3 ítems | Total $11.50
+2026-04-05 20:41:53 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-05 20:41:54 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260405-C221 — Cliente: 1979920742
+2026-04-06 07:06:08 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-06 07:06:08 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-06 07:06:08 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-06 07:06:09 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-06 07:06:09 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-06 07:06:09 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-06 07:06:09 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-06 07:07:22 [ERROR   ] modules.module_ai_waiter: [GROQ] Error fatal (no reintentable): BadRequestError: Error code: 400 - {'error': {'message': 'The model `llama-3.1-70b-versatile` has been decommissioned and is no longer supported. Please refer to https://console.groq.com/docs/deprecations for a recommendation on which model to use instead.', 'type': 'invalid_request_error', 'code': 'model_decommissioned'}}
+2026-04-06 07:07:22 [ERROR   ] modules.module_ai_waiter: [GROQ] Error definitivo tras 2 intentos: Error code: 400 - {'error': {'message': 'The model `llama-3.1-70b-versatile` has been decommissioned and is no longer supported. Please refer to https://console.groq.com/docs/deprecations for a recommendation on which model to use instead.', 'type': 'invalid_request_error', 'code': 'model_decommissioned'}}
+2026-04-06 07:16:05 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-06 07:16:05 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-06 07:16:05 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-06 07:16:06 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-06 07:16:06 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-06 07:16:06 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-06 07:16:06 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-06 07:18:19 [INFO    ] handler_texto: [IMAGEN] Enviada: C:\rodavi_bar_bot\media\menu_images\michelada_luna_azul.jpg
+2026-04-06 07:18:29 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Luna Azul
+2026-04-06 07:18:29 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-06 07:21:25 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada De Pollo
+2026-04-06 07:21:25 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-06 07:22:18 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Luna Azul — $3.50
+2026-04-06 07:22:18 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Pollo — $1.00
+2026-04-06 07:22:18 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $9.00
+2026-04-06 07:22:35 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-06 07:22:35 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260406-702D — Cliente: 1979920742
+2026-04-06 07:22:42 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] deuna — cliente: 1979920742
+2026-04-06 07:25:07 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Gracias'
+2026-04-06 19:23:56 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-06 19:23:56 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-06 19:23:56 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-06 19:23:58 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-06 19:23:58 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-06 19:23:58 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-06 19:23:58 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-06 19:26:22 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché actualizado desde BD.
+2026-04-06 19:26:40 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Jugo Natural (Mora)
+2026-04-06 19:26:40 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 7023800102 en 900s
+2026-04-06 19:26:57 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Grande
+2026-04-06 19:26:57 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 7023800102 en 900s
+2026-04-06 19:30:01 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente pidió 2 jugos de mora. No se mencionaron preferen...'
+2026-04-06 19:30:01 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada De Pollo
+2026-04-06 19:30:01 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada De Queso
+2026-04-06 19:30:01 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 7023800102 en 900s
+2026-04-06 19:30:12 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 2 jugos de mora y 1 Michelada Tradicional G...'
+2026-04-06 19:30:13 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Jugo Natural (Mora) — $1.25
+2026-04-06 19:30:13 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-06 19:30:13 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Pollo — $1.00
+2026-04-06 19:30:13 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Queso — $0.75
+2026-04-06 19:30:13 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Pollo — $1.00
+2026-04-06 19:30:13 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Queso — $0.75
+2026-04-06 19:30:13 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 6 ítems | Total $14.00
+2026-04-06 19:30:38 [INFO    ] handler_botones: [CALLBACK tipo_servicio] llevar — cliente: 7023800102
+2026-04-06 19:30:39 [INFO    ] flow_manager: [TIPO] Elegido: llevar — Orden: RDB-20260406-B191 — Cliente: 7023800102
+2026-04-06 19:30:48 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 2 jugos de mora y 1 michelada tradicional g...'
+2026-04-06 23:40:34 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-06 23:40:34 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-06 23:40:34 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-06 23:40:35 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-06 23:40:35 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-06 23:40:35 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-06 23:40:35 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-06 23:41:26 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché actualizado desde BD.
+2026-04-06 23:41:45 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Grande
+2026-04-06 23:41:45 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 8334238570 en 900s
+2026-04-06 23:43:07 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente pidió 1 Michelada Tradicional Grande. No se menci...'
+2026-04-06 23:43:15 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 1 Michelada Tradicional Grande. No se menci...'
+2026-04-06 23:43:16 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Batido De Oreo Con Leche (Oreo)
+2026-04-06 23:43:16 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 8334238570 en 900s
+2026-04-06 23:43:22 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 1 Michelada Tradicional Grande. No se menci...'
+2026-04-06 23:43:22 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-06 23:43:22 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido De Oreo Con Leche (Oreo) — $1.50
+2026-04-06 23:43:22 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $6.00
+2026-04-06 23:43:43 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 8334238570
+2026-04-06 23:43:43 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260406-3E16 — Cliente: 8334238570
+2026-04-06 23:44:01 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 10 msgs → 'El cliente pidió 1 Michelada Tradicional Grande y mostró int...'
+2026-04-06 23:45:20 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 12 msgs → 'El cliente pidió 1 Michelada Tradicional Grande y mostró int...'
+2026-04-06 23:45:22 [INFO    ] handler_texto: [DOMICILIO] Datos nuevos guardados para 8334238570
+2026-04-06 23:45:48 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 14 msgs → 'El cliente pidió 1 Michelada Tradicional Grande y 1 Batido d...'
+2026-04-06 23:46:00 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 16 msgs → 'El cliente pidió 1 Michelada Tradicional Grande y 1 Batido d...'
+2026-04-06 23:46:01 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-06 23:46:01 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido De Oreo Con Leche (Oreo) — $1.50
+2026-04-06 23:46:01 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $6.00
+2026-04-06 23:46:19 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 8334238570
+2026-04-06 23:46:20 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260406-3E16 — Cliente: 8334238570
+2026-04-06 23:46:41 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 8334238570
+2026-04-06 23:46:47 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 8334238570
+2026-04-06 23:46:52 [WARNING ] handler_botones: [METODO_PAGO] Error editando mensaje: Message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message
+2026-04-06 23:49:21 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché actualizado desde BD.
+2026-04-06 23:49:21 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 18 msgs → 'El cliente pidió 1 Michelada Tradicional Grande y 1 Batido d...'
+2026-04-06 23:49:31 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 20 msgs → 'El cliente pidió 1 Michelada Tradicional Grande y 1 Batido d...'
+2026-04-07 06:58:05 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-07 06:58:05 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-07 06:58:05 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-07 06:58:06 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-07 06:58:06 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-07 06:58:06 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-07 06:58:06 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-07 06:59:06 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché actualizado desde BD.
+2026-04-07 07:01:21 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Empanada De Pollo. 1X Café
+2026-04-07 07:01:21 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-07 07:02:09 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada Hawaiana
+2026-04-07 07:02:09 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-07 07:02:27 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-07 07:02:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada De Pollo Y 1X Café — $1.00
+2026-04-07 07:02:27 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada Hawaiana — $1.00
+2026-04-07 07:02:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada De Pollo — $1.00
+2026-04-07 07:02:28 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Café — $0.75
+2026-04-07 07:02:28 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 4 ítems | Total $4.75
+2026-04-07 07:03:53 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 1979920742
+2026-04-07 07:03:54 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260407-B4DE — Cliente: 1979920742
+2026-04-07 07:04:10 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché actualizado desde BD.
+2026-04-07 07:04:11 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente mostró interés en la promo del ☕ Combo del Martes...'
+2026-04-08 22:29:47 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-08 22:29:48 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-08 22:29:48 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-08 22:29:49 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-08 22:29:49 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-08 22:29:49 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-08 22:29:49 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-08 22:30:52 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché actualizado desde BD.
+2026-04-08 22:32:25 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Luna Azul
+2026-04-08 22:32:25 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-08 22:33:30 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-08 22:33:31 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Tostada De Queso
+2026-04-08 22:33:31 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-08 22:33:49 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-08 22:33:49 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Luna Azul — $3.50
+2026-04-08 22:33:49 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Tostada De Queso — $0.75
+2026-04-08 22:33:49 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $8.50
+2026-04-08 22:34:16 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 1979920742
+2026-04-08 22:34:17 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260408-1BE6 — Cliente: 1979920742
+2026-04-08 22:34:25 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 2 Micheladas Luna Azul. No se mencionaron p...'
+2026-04-08 22:36:40 [DEBUG   ] modules.module_database: [DB] Ubicación pre-guardada para orden RDB-20260408-1BE6: lat=-0.784582, lon=-80.234985
+2026-04-08 22:36:40 [INFO    ] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260408-1BE6 → delivery 1979920742 (Juan Quiroz)
+2026-04-08 22:37:54 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Ok'
+2026-04-08 22:40:37 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-08 22:40:37 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-08 22:40:37 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-08 22:40:38 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-08 22:40:38 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-08 22:40:38 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-08 22:40:38 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-08 22:41:22 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché actualizado desde BD.
+2026-04-08 22:43:33 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Rusa
+2026-04-08 22:43:33 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-08 22:44:12 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos ni mostrado interés en alguno. No...'
+2026-04-08 22:44:15 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Tostada De Queso
+2026-04-08 22:44:15 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-08 22:44:31 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-08 22:44:46 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Rusa — $3.50
+2026-04-08 22:44:46 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Tostada De Queso — $0.75
+2026-04-08 22:44:46 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $8.50
+2026-04-08 22:45:18 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-08 22:45:19 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260408-9188 — Cliente: 1979920742
+2026-04-08 22:45:23 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 1979920742
+2026-04-08 22:47:40 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Ok'
+2026-04-08 23:00:40 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-08 23:00:40 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-08 23:00:40 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-08 23:00:41 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-08 23:00:41 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-08 23:00:41 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-08 23:00:41 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-08 23:01:53 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Menú completo (~800 tokens)
+2026-04-08 23:01:53 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché completo actualizado desde BD.
+2026-04-08 23:02:48 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-08 23:02:48 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-08 23:03:35 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-08 23:03:55 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-08 23:04:11 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-08 23:04:12 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Luna Azul
+2026-04-08 23:04:12 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-08 23:04:35 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-08 23:04:35 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-08 23:04:35 [WARNING ] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 1/4)
+2026-04-08 23:05:06 [WARNING ] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 2/4)
+2026-04-08 23:05:36 [WARNING ] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 3/4)
+2026-04-08 23:06:06 [ERROR   ] modules.module_ai_waiter: [GROQ] Agotados 4 intentos. Último error: RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for model `llama-3.3-70b-versatile` in organization `org_01khf1dk9kecm9416wdb7mxsys` service tier `on_demand` on tokens per day (TPD): Limit 100000, Used 95294, Requested 5677. Please try again in 13m58.944s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}
+2026-04-08 23:06:06 [ERROR   ] modules.module_ai_waiter: [GROQ] Error definitivo tras 4 intentos: Error code: 429 - {'error': {'message': 'Rate limit reached for model `llama-3.3-70b-versatile` in organization `org_01khf1dk9kecm9416wdb7mxsys` service tier `on_demand` on tokens per day (TPD): Limit 100000, Used 95294, Requested 5677. Please try again in 13m58.944s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}
+2026-04-09 16:55:00 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-09 16:55:00 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-09 16:55:00 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-09 16:55:01 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-09 16:55:01 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-09 16:55:01 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-09 16:55:01 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-09 16:55:34 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Menú completo (~800 tokens)
+2026-04-09 16:55:34 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché completo actualizado desde BD.
+2026-04-09 16:56:12 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-09 16:56:12 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 16:56:55 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 16:56:56 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Pequeña
+2026-04-09 16:56:56 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-09 16:57:17 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 16:57:18 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Grande
+2026-04-09 16:57:18 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-09 16:57:48 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-09 16:57:49 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Tostada Mixta
+2026-04-09 16:57:49 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-09 16:58:11 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-09 16:58:11 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente mostró interés en las micheladas, pero no especif...'
+2026-04-09 16:58:12 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-09 16:58:12 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Tostada Mixta — $1.25
+2026-04-09 16:58:12 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.75
+2026-04-09 16:59:01 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 16:59:02 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente mostró interés en las micheladas y pidió 1 Michel...'
+2026-04-09 16:59:45 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-09 16:59:45 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente mostró interés en las micheladas y pidió inicialm...'
+2026-04-09 16:59:58 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-09 16:59:58 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 10 msgs → 'El cliente pidió 1 Michelada Tradicional Grande y 1 Tostada ...'
+2026-04-09 16:59:59 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-09 16:59:59 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Tostada Mixta — $1.25
+2026-04-09 16:59:59 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.75
+2026-04-09 17:00:22 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-09 17:00:22 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260409-BEC9 — Cliente: 1979920742
+2026-04-09 17:00:26 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 1979920742
+2026-04-09 17:00:55 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Gracias'
+2026-04-09 23:17:08 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-09 23:17:08 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-09 23:17:08 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-09 23:17:09 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-09 23:17:09 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-09 23:17:09 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-09 23:17:09 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-09 23:17:58 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Menú completo (~800 tokens)
+2026-04-09 23:17:58 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché completo actualizado desde BD.
+2026-04-09 23:19:06 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-09 23:19:06 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-09 23:19:28 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-09 23:19:47 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-09 23:19:48 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Pequeña
+2026-04-09 23:19:48 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Empanada De Queso
+2026-04-09 23:19:48 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-09 23:21:01 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 23:21:21 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 23:21:21 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-09 23:21:22 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Pequeña — $3.00
+2026-04-09 23:21:22 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada De Queso — $0.75
+2026-04-09 23:21:22 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $3.75
+2026-04-09 23:22:00 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 23:22:00 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'No se han pedido productos concretos, pero se ha mostrado in...'
+2026-04-09 23:22:01 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-09 23:22:01 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada De Queso — $0.75
+2026-04-09 23:22:01 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.25
+2026-04-09 23:22:31 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-09 23:22:32 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260409-EF3A — Cliente: 1979920742
+2026-04-09 23:22:36 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 1979920742
+2026-04-09 23:49:20 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-09 23:49:20 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-09 23:49:20 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-09 23:49:21 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-09 23:49:21 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-09 23:49:21 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-09 23:49:21 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-09 23:50:02 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-09 23:50:02 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-09 23:50:39 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-09 23:51:08 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-09 23:51:08 [WARNING ] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 1/4)
+2026-04-09 23:51:38 [WARNING ] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 2/4)
+2026-04-09 23:52:09 [WARNING ] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 3/4)
+2026-04-09 23:52:25 [CRITICAL] telegram.ext.Application: Fetching updates was aborted due to KeyboardInterrupt(). Suppressing exception to ensure graceful shutdown.
+Traceback (most recent call last):
+  File "C:\rodavi_bar_bot\modules\module_ai_waiter.py", line 420, in _llamar_groq_con_backoff
+    response = client.chat.completions.create(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\groq\resources\chat\completions.py", line 461, in create
+    return self._post(
+           ^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\groq\_base_client.py", line 1242, in post
+    return cast(ResponseT, self.request(cast_to, opts, stream=stream, stream_cls=stream_cls))
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\groq\_base_client.py", line 1044, in request
+    raise self._make_status_error_from_response(err.response) from None
+groq.RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached for model `llama-3.3-70b-versatile` in organization `org_01khf1dk9kecm9416wdb7mxsys` service tier `on_demand` on tokens per day (TPD): Limit 100000, Used 97692, Requested 6607. Please try again in 1h1m54.336s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens', 'code': 'rate_limit_exceeded'}}
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_application.py", line 673, in stop
+    self.__update_fetcher_task.result()
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_application.py", line 1233, in _update_fetcher
+    await self.__update_fetcher()
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_application.py", line 1229, in __update_fetcher
+    await self.__process_update_wrapper(update)
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_application.py", line 1244, in __process_update_wrapper
+    await self._update_processor.process_update(update, self.process_update(update))
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_baseupdateprocessor.py", line 171, in process_update
+    await self.do_process_update(update, coroutine)
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_baseupdateprocessor.py", line 196, in do_process_update
+    await coroutine
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_application.py", line 1315, in process_update
+    await coroutine
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_handlers\basehandler.py", line 159, in handle_update
+    return await self.callback(update, context)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\rodavi_bar_bot\handler_texto.py", line 302, in handle_texto
+    respuesta           = chat_with_ai(
+                          ^^^^^^^^^^^^^
+  File "C:\rodavi_bar_bot\modules\module_ai_waiter.py", line 384, in chat_with_ai
+    return _llamar_groq_con_backoff(messages)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\rodavi_bar_bot\modules\module_ai_waiter.py", line 457, in _llamar_groq_con_backoff
+    time.sleep(espera)
+KeyboardInterrupt
+2026-04-10 13:01:34 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-10 13:01:34 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-10 13:01:34 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-10 13:01:35 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-10 13:01:35 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-10 13:01:35 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-10 13:01:35 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-10 13:02:36 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-10 13:02:36 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-10 13:03:24 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-10 13:04:14 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-10 13:04:56 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-10 13:04:56 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Pequeña
+2026-04-10 13:04:56 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-10 13:05:31 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-10 13:05:31 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 3 msgs → 'El cliente mostró interés en las Micheladas Clásicas y Espec...'
+2026-04-10 13:05:32 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-10 13:05:32 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 1 ítems | Total $4.50
+2026-04-10 13:06:08 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'granizados' (~300 tokens)
+2026-04-10 13:06:08 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 5 msgs → 'No se han pedido productos específicos, pero el cliente ha m...'
+2026-04-10 13:06:46 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'granizados' (~300 tokens)
+2026-04-10 13:06:46 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 7 msgs → 'El cliente mostró interés en las micheladas y pidió una Mich...'
+2026-04-10 13:06:47 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-10 13:06:47 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Granizado Pequeño (Piña) — $1.50
+2026-04-10 13:06:47 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $6.00
+2026-04-10 13:07:13 [INFO    ] handler_botones: [CALLBACK tipo_servicio] llevar — cliente: 1979920742
+2026-04-10 13:07:14 [INFO    ] flow_manager: [TIPO] Elegido: llevar — Orden: RDB-20260410-31A2 — Cliente: 1979920742
+2026-04-10 13:07:27 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-10 13:07:28 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 9 msgs → 'El cliente pidió 1 Michelada Tradicional Pequeña. También se...'
+2026-04-10 13:10:14 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Ok'
+2026-04-11 06:54:50 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-11 06:54:50 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-11 06:54:50 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-11 06:54:51 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-11 06:54:51 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-11 06:54:51 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-11 06:54:51 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-11 06:55:51 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-11 06:55:51 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-11 06:56:19 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-11 06:56:51 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-11 06:57:01 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-11 06:57:02 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña
+2026-04-11 06:57:02 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-11 06:57:17 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-11 06:57:32 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Grande
+2026-04-11 06:57:32 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-11 06:57:56 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'empanadas' (~300 tokens)
+2026-04-11 06:57:57 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos concretos, pero el cliente ha mos...'
+2026-04-11 06:58:17 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'empanadas' (~300 tokens)
+2026-04-11 06:58:18 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente mostró interés en las micheladas y ordenó 2 miche...'
+2026-04-11 06:58:40 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada De Queso
+2026-04-11 06:58:40 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-11 06:58:56 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'empanadas' (~300 tokens)
+2026-04-11 06:58:57 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 2 Micheladas Tradicionales Pequeñas. No se ...'
+2026-04-11 06:59:14 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Tradicional Pequeña — $3.00
+2026-04-11 06:59:14 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-11 06:59:14 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Queso — $0.75
+2026-04-11 06:59:14 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 3 ítems | Total $12.00
+2026-04-11 06:59:58 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-11 06:59:59 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 10 msgs → 'El cliente pidió 2 Micheladas Tradicionales Pequeñas y luego...'
+2026-04-11 07:00:00 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-11 07:00:00 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Queso — $0.75
+2026-04-11 07:00:00 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $6.00
+2026-04-11 07:00:19 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-11 07:00:20 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 12 msgs → 'El cliente ha pedido 2 Micheladas Tradicionales Pequeñas y 1...'
+2026-04-11 07:00:22 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Tradicional Grande — $4.50
+2026-04-11 07:00:22 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada De Queso — $0.75
+2026-04-11 07:00:22 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $10.50
+2026-04-11 07:00:41 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 1979920742
+2026-04-11 07:00:42 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260411-7460 — Cliente: 1979920742
+2026-04-11 07:00:49 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-11 07:00:50 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 14 msgs → 'El cliente pidió 2 Micheladas Tradicionales Pequeñas y 1 Mic...'
+2026-04-11 07:03:18 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: All connection attempts failed
+2026-04-11 07:03:19 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-11 07:03:20 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-11 07:06:08 [INFO    ] handler_texto: [DOMICILIO] Dirección de entrega guardada para 1979920742
+2026-04-11 07:07:11 [DEBUG   ] modules.module_database: [DB] Ubicación pre-guardada para orden RDB-20260411-7460: lat=-0.784600, lon=-80.235010
+2026-04-11 07:07:11 [INFO    ] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260411-7460 → delivery 1979920742 (Juan Quiroz)
+2026-04-11 07:10:38 [ERROR   ] __main__: [ERROR] Error inesperado: cannot access local variable 'get_or_create_user' where it is not associated with a value
+2026-04-11 07:12:29 [ERROR   ] telegram.ext.Updater: Error while calling `get_updates` one more time to mark all fetched updates. Suppressing error to ensure graceful shutdown. When polling for updates is restarted, updates may be fetched again. Please adjust timeouts via `ApplicationBuilder` or the parameter `get_updates_request` of `Bot`.
+Traceback (most recent call last):
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_transports\default.py", line 101, in map_httpcore_exceptions
+    yield
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_transports\default.py", line 394, in handle_async_request
+    resp = await self._pool.handle_async_request(req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_async\connection_pool.py", line 256, in handle_async_request
+    raise exc from None
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_async\connection_pool.py", line 236, in handle_async_request
+    response = await connection.handle_async_request(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_async\connection.py", line 101, in handle_async_request
+    raise exc
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_async\connection.py", line 78, in handle_async_request
+    stream = await self._connect(request)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_async\connection.py", line 124, in _connect
+    stream = await self._network_backend.connect_tcp(**kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_backends\auto.py", line 31, in connect_tcp
+    return await self._backend.connect_tcp(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_backends\anyio.py", line 113, in connect_tcp
+    with map_exceptions(exc_map):
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpcore\_exceptions.py", line 14, in map_exceptions
+    raise to_exc(exc) from exc
+httpcore.ConnectTimeout
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\request\_httpxrequest.py", line 279, in do_request
+    res = await self._client.request(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_client.py", line 1540, in request
+    return await self.send(request, auth=auth, follow_redirects=follow_redirects)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_client.py", line 1629, in send
+    response = await self._send_handling_auth(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_client.py", line 1657, in _send_handling_auth
+    response = await self._send_handling_redirects(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_client.py", line 1694, in _send_handling_redirects
+    response = await self._send_single_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_client.py", line 1730, in _send_single_request
+    response = await transport.handle_async_request(request)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_transports\default.py", line 393, in handle_async_request
+    with map_httpcore_exceptions():
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\contextlib.py", line 158, in __exit__
+    self.gen.throw(typ, value, traceback)
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\httpx\_transports\default.py", line 118, in map_httpcore_exceptions
+    raise mapped_exc(message) from exc
+httpx.ConnectTimeout
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_updater.py", line 400, in _get_updates_cleanup
+    await self.bot.get_updates(
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_extbot.py", line 671, in get_updates
+    updates = await super().get_updates(
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\_bot.py", line 4860, in get_updates
+    await self._post(
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\_bot.py", line 703, in _post
+    return await self._do_post(
+           ^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_extbot.py", line 369, in _do_post
+    return await super()._do_post(
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\_bot.py", line 732, in _do_post
+    result = await request.post(
+             ^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\request\_baserequest.py", line 198, in post
+    result = await self._request_wrapper(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\request\_baserequest.py", line 305, in _request_wrapper
+    code, payload = await self.do_request(
+                    ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\request\_httpxrequest.py", line 296, in do_request
+    raise TimedOut from err
+telegram.error.TimedOut: Timed out
+2026-04-12 06:43:37 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-12 06:43:37 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-12 06:43:37 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-12 06:43:39 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-12 06:43:39 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-12 06:43:39 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-12 06:43:39 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-12 06:44:58 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-12 06:44:58 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-12 06:45:12 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 06:46:04 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 06:46:05 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña
+2026-04-12 06:46:05 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-12 06:46:32 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 06:46:33 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña Por 2X Michelada Tradicional Grande
+2026-04-12 06:46:33 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-12 06:47:22 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-12 06:47:22 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-12 06:47:23 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Tostada Mixta
+2026-04-12 06:47:23 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-12 06:47:56 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'jugos' (~300 tokens)
+2026-04-12 06:47:56 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 7 msgs → 'El cliente pidió 2 micheladas tradicionales pequeñas. No se ...'
+2026-04-12 06:47:57 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Tradicional Grande — $4.50
+2026-04-12 06:47:57 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Tostada Mixta — $1.25
+2026-04-12 06:47:57 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $11.50
+2026-04-12 06:48:49 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 1979920742
+2026-04-12 06:48:49 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260412-27B4 — Cliente: 1979920742
+2026-04-12 06:50:26 [DEBUG   ] modules.module_database: [DB] Ubicación pre-guardada para orden RDB-20260412-27B4: lat=-0.784600, lon=-80.235010
+2026-04-12 06:50:26 [INFO    ] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260412-27B4 → delivery 1979920742 (Juan Quiroz)
+2026-04-12 06:52:09 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: All connection attempts failed
+2026-04-12 06:52:10 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-12 06:52:12 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-12 07:00:48 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Ok'
+2026-04-12 10:31:30 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-12 10:31:30 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-12 10:31:30 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-12 10:31:31 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-12 10:31:31 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-12 10:31:31 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-12 10:31:31 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-12 10:32:25 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-12 10:32:25 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 10:32:26 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Grande
+2026-04-12 10:32:26 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 8334238570 en 900s
+2026-04-12 10:32:35 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 10:32:36 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Tostada Mixta
+2026-04-12 10:32:36 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 8334238570 en 900s
+2026-04-12 10:32:47 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'jugos' (~300 tokens)
+2026-04-12 10:33:05 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Grande — $4.50
+2026-04-12 10:33:05 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Tostada Mixta — $1.25
+2026-04-12 10:33:05 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.75
+2026-04-12 10:33:31 [INFO    ] handler_botones: [CALLBACK tipo_servicio] llevar — cliente: 8334238570
+2026-04-12 10:33:32 [INFO    ] flow_manager: [TIPO] Elegido: llevar — Orden: RDB-20260412-D84D — Cliente: 8334238570
+2026-04-12 10:33:59 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 10:34:11 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-12 10:34:11 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente pidió 1 Michelada Tradicional Grande. También mos...'
+2026-04-12 10:37:09 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 10:37:11 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Tradicional Pequeña
+2026-04-12 10:37:11 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Tostada De Queso
+2026-04-12 10:37:11 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Jugo Natural (Maracuyá)
+2026-04-12 10:37:11 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 8334238570 en 900s
+2026-04-12 10:37:23 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 10:37:24 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Tradicional Pequeña — $3.00
+2026-04-12 10:37:24 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Tostada De Queso — $0.75
+2026-04-12 10:37:24 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Jugo Natural (Maracuyá) — $1.25
+2026-04-12 10:37:24 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 3 ítems | Total $5.00
+2026-04-12 10:37:29 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 8334238570
+2026-04-12 10:37:30 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260412-C6FB — Cliente: 8334238570
+2026-04-12 10:39:17 [INFO    ] handler_texto: [DOMICILIO] Dirección de entrega guardada para 8334238570
+2026-04-12 10:39:31 [DEBUG   ] modules.module_database: [DB] Ubicación pre-guardada para orden RDB-20260412-C6FB: lat=-0.784609, lon=-80.234896
+2026-04-12 10:39:31 [INFO    ] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260412-C6FB → delivery 1979920742 (Juan Quiroz)
+2026-04-12 10:40:20 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-12 10:40:20 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-12 10:41:08 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-12 23:31:28 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-12 23:31:28 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-12 23:31:28 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-12 23:31:29 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-12 23:31:29 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-12 23:31:29 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-12 23:31:29 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-12 23:33:24 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: All connection attempts failed
+2026-04-12 23:33:25 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-12 23:33:27 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-12 23:33:29 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-12 23:33:32 [WARNING ] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+2026-04-12 23:33:46 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-12 23:33:46 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-12 23:33:59 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-12 23:34:16 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-12 23:34:24 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Rusa
+2026-04-12 23:34:24 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-12 23:34:58 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-12 23:34:59 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Tostada Mixta
+2026-04-12 23:34:59 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-12 23:35:13 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'jugos' (~300 tokens)
+2026-04-12 23:35:13 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-12 23:35:29 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Rusa — $3.50
+2026-04-12 23:35:29 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Tostada Mixta — $1.25
+2026-04-12 23:35:29 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $9.50
+2026-04-12 23:35:47 [INFO    ] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 1979920742
+2026-04-12 23:35:47 [INFO    ] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260412-7189 — Cliente: 1979920742
+2026-04-12 23:35:55 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-12 23:35:55 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente mostró interés en las micheladas y pidió 2 Michel...'
+2026-04-12 23:37:02 [DEBUG   ] modules.module_database: [DB] Ubicación pre-guardada para orden RDB-20260412-7189: lat=-0.784600, lon=-80.235010
+2026-04-12 23:37:02 [INFO    ] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260412-7189 → delivery 1979920742 (Juan Quiroz)
+2026-04-12 23:39:54 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Gracias'
+2026-04-13 06:57:26 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-13 06:57:26 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-13 06:57:26 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-13 06:57:27 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-13 06:57:27 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-13 06:57:27 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-13 06:57:27 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-13 07:37:48 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-13 07:37:48 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-13 07:38:54 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-13 07:39:14 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-13 07:39:38 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-13 07:39:40 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Rusa
+2026-04-13 07:39:40 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 07:40:19 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-13 07:40:20 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 3 msgs → 'No se han pedido productos ni mostrado interés en alguno en ...'
+2026-04-13 07:40:20 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Tostada Mixta
+2026-04-13 07:40:20 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 07:40:32 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'jugos' (~300 tokens)
+2026-04-13 07:40:32 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente mostró interés en las micheladas, pero no especif...'
+2026-04-13 07:40:39 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Rusa — $3.50
+2026-04-13 07:40:39 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Tostada Mixta — $1.25
+2026-04-13 07:40:39 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $9.50
+2026-04-13 07:41:05 [INFO    ] handler_botones: [CALLBACK tipo_servicio] llevar — cliente: 1979920742
+2026-04-13 07:41:06 [INFO    ] flow_manager: [TIPO] Elegido: llevar — Orden: RDB-20260413-BB50 — Cliente: 1979920742
+2026-04-13 07:41:14 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-13 07:41:15 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 8 msgs → 'El cliente pidió 2 Micheladas Rusa. No se mencionaron prefer...'
+2026-04-13 07:42:59 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Ok'
+2026-04-13 15:32:08 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-13 15:32:08 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-13 15:32:08 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-13 15:32:09 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-13 15:32:09 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-13 15:32:09 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-13 15:32:09 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-13 15:35:59 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-13 15:35:59 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-13 15:36:15 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-13 15:36:16 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Empanada
+2026-04-13 15:36:16 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Batido
+2026-04-13 15:36:16 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 15:37:27 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 15:37:28 [DEBUG   ] modules.module_cart: [SYNC-IA] Cantidad actualizada: 2x Batido
+2026-04-13 15:37:28 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 15:37:39 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 15:37:40 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Batido Con Leche
+2026-04-13 15:37:40 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 15:37:55 [DEBUG   ] modules.module_cart: [CARRITO] Sabor actualizado: Batido Con Leche → guanabana
+2026-04-13 15:37:55 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 15:38:06 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 15:38:18 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 15:38:19 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente ha mostrado interés en el Combo del Lunes, que in...'
+2026-04-13 15:38:41 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada — $1.00
+2026-04-13 15:38:41 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Batido ⚠️ Sabor Pendiente — $1.50
+2026-04-13 15:38:41 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Batido Con Leche (Guanabana) — $1.50
+2026-04-13 15:38:41 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Batido Con Leche (Guanabana) — $1.50
+2026-04-13 15:38:41 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 4 ítems | Total $10.00
+2026-04-13 23:51:54 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-13 23:51:54 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-13 23:51:54 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-13 23:51:55 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-13 23:51:55 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-13 23:51:55 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-13 23:51:55 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-13 23:53:01 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-13 23:53:01 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-13 23:53:17 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-13 23:54:11 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 23:54:23 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 23:54:25 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Empanada Hawaiana
+2026-04-13 23:54:25 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Batido Con Leche (Aguacate)
+2026-04-13 23:54:25 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 23:55:00 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 23:55:30 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 23:55:31 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente mostró interés en el Combo del Lunes, que incluye...'
+2026-04-13 23:55:32 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Batido Con Leche (Guanábana)
+2026-04-13 23:55:32 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Batido Con Leche (Fresa)
+2026-04-13 23:55:32 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-13 23:55:59 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-13 23:56:00 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente mostró interés en el Combo del Lunes, que incluye...'
+2026-04-13 23:56:03 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada Hawaiana — $1.00
+2026-04-13 23:56:03 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido Con Leche (Aguacate) — $1.50
+2026-04-13 23:56:03 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido Con Leche (Guanábana) — $1.50
+2026-04-13 23:56:03 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido Con Leche (Fresa) — $1.50
+2026-04-13 23:56:03 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 4 ítems | Total $5.50
+2026-04-13 23:57:51 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-13 23:57:51 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260413-A63E — Cliente: 1979920742
+2026-04-13 23:57:56 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 1979920742
+2026-04-13 23:59:40 [DEBUG   ] handler_texto: [FLUJO] Mensaje ignorado en estado despedida: 'Ok'
+2026-04-26 07:46:24 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-26 07:46:24 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-26 07:46:24 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-26 07:46:25 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-26 07:46:25 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-26 07:46:25 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-26 07:46:25 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-26 07:47:02 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-26 07:47:02 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-26 07:47:19 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-26 07:47:25 [INFO    ] handler_texto: [IMAGEN] Enviada: C:\rodavi_bar_bot\media\menu_images\michelada_luna_azul.jpg
+2026-04-26 07:47:46 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-26 07:47:47 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Luna Azul
+2026-04-26 07:47:47 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-26 07:48:33 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-26 07:49:14 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-26 07:49:15 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 3 msgs → 'El cliente mostró interés en la Michelada Luna Azul. No se m...'
+2026-04-26 07:49:16 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Tostada Mixta
+2026-04-26 07:49:16 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-26 07:49:30 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'jugos' (~300 tokens)
+2026-04-26 07:49:31 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 2 Micheladas Luna Azul. No se mencionaron p...'
+2026-04-26 07:49:32 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Luna Azul — $3.50
+2026-04-26 07:49:32 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Tostada Mixta — $1.25
+2026-04-26 07:49:32 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $9.50
+2026-04-26 07:49:58 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-26 07:49:59 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260426-0C95 — Cliente: 1979920742
+2026-04-26 07:50:12 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] deuna — cliente: 1979920742
+2026-04-26 08:35:57 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-26 08:35:57 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-26 08:35:57 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-26 08:35:58 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-26 08:35:58 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-26 08:35:58 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-26 08:35:58 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-26 08:40:38 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-26 08:40:38 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'granizados' (~300 tokens)
+2026-04-26 08:41:05 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'granizados' (~300 tokens)
+2026-04-26 08:43:05 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'granizados' (~300 tokens)
+2026-04-26 08:43:06 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Granizado Pequeño (Maracuyá)
+2026-04-26 08:43:06 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-26 08:43:45 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'empanadas' (~300 tokens)
+2026-04-26 08:43:46 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Empanada Hawaiana
+2026-04-26 08:43:46 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-26 08:43:55 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'empanadas' (~300 tokens)
+2026-04-26 08:43:56 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 3 msgs → 'No se han pedido productos concretos, pero el cliente ha mos...'
+2026-04-26 08:43:57 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Granizado Pequeño (Maracuyá) — $1.50
+2026-04-26 08:43:57 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Empanada Hawaiana — $1.00
+2026-04-26 08:43:57 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 2 ítems | Total $5.00
+2026-04-26 08:44:25 [INFO    ] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+2026-04-26 08:44:26 [INFO    ] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260426-2EFC — Cliente: 1979920742
+2026-04-26 08:44:28 [INFO    ] handler_botones: [CALLBACK metodo_pago_bar] efectivo — cliente: 1979920742
+2026-04-27 06:41:57 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-27 06:41:57 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-27 06:41:57 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-27 06:41:58 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-27 06:41:58 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-27 06:41:58 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-27 06:41:58 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-27 06:42:52 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-27 06:42:52 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-27 06:44:08 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-27 06:44:10 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 2x Michelada Tradicional Pequeña
+2026-04-27 06:44:10 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 06:44:34 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-27 06:44:35 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Tradicional Pequeña — $3.00
+2026-04-27 06:44:35 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 1 ítems | Total $6.00
+2026-04-27 06:45:44 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-27 06:45:45 [DEBUG   ] modules.module_cart: [RESUMEN] 2x Michelada Tradicional Grande — $4.50
+2026-04-27 06:45:45 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 1 ítems | Total $9.00
+2026-04-27 06:46:33 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-27 06:48:40 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-27 06:48:40 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-27 06:48:41 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 4 msgs → 'El cliente pidió 2 Micheladas Tradicionales Pequeñas. No se ...'
+2026-04-27 06:48:59 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Solo compacto (~150 tokens)
+2026-04-27 06:49:00 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 6 msgs → 'El cliente pidió 2 Micheladas Tradicionales Pequeñas. No men...'
+2026-04-27 06:49:00 [WARNING ] handler_texto: [SAFETY NET] Despedida sin resumen — forzando resumen. Cliente: 1979920742
+2026-04-27 07:00:56 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-27 07:00:56 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-27 07:00:56 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-27 07:00:57 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-27 07:00:57 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-27 07:00:57 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-27 07:00:57 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-27 07:01:27 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-27 07:01:27 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-27 07:02:19 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-27 07:02:19 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Luna Azul
+2026-04-27 07:02:19 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Glacial
+2026-04-27 07:02:19 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Rusa
+2026-04-27 07:02:19 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 07:03:42 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-27 07:03:43 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 3x Tostada Mixta
+2026-04-27 07:03:43 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 07:04:03 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'jugos' (~300 tokens)
+2026-04-27 07:04:04 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 3 msgs → 'No se han pedido productos ni mostrado interés en alguno. No...'
+2026-04-27 07:04:05 [WARNING ] modules.module_cart: [SYNC-IA] Producto no encontrado en catálogo: 'Combo del Lunes (Empanada + Batido)'
+2026-04-27 07:04:05 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 07:05:24 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-27 07:05:24 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 5 msgs → 'El cliente pidió 1 Michelada Luna Azul, 1 Michelada Glacial ...'
+2026-04-27 07:05:25 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Empanada Hawaiana
+2026-04-27 07:05:25 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Batido Con Yogurt
+2026-04-27 07:05:25 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 07:05:30 [INFO    ] handler_texto: [IMAGEN] Enviada: C:\rodavi_bar_bot\media\menu_images\Batido.JPG
+2026-04-27 07:06:00 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-27 07:06:01 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 7 msgs → 'El cliente pidió 1 Michelada Luna Azul, 1 Michelada Glacial ...'
+2026-04-27 07:06:02 [DEBUG   ] modules.module_cart: [SYNC-IA] Placeholder actualizado con sabor: 1x Batido Con Yogurt (Guanábana)
+2026-04-27 07:06:02 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 07:06:14 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-27 07:06:14 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 9 msgs → 'El cliente pidió 1 Michelada Luna Azul, 1 Michelada Glacial ...'
+2026-04-27 07:06:16 [WARNING ] modules.module_cart: [RESUMEN] Producto no encontrado en catálogo: 'Combo del Lunes (Empanada Hawaiana + Batido con Yogurt Guanábana)'
+2026-04-27 07:06:16 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Luna Azul — $3.50
+2026-04-27 07:06:16 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Glacial — $3.50
+2026-04-27 07:06:16 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Rusa — $3.50
+2026-04-27 07:06:16 [DEBUG   ] modules.module_cart: [RESUMEN] 3x Tostada Mixta — $1.25
+2026-04-27 07:06:16 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada Hawaiana — $1.00
+2026-04-27 07:06:16 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido Con Yogurt (Guanábana) — $1.50
+2026-04-27 07:06:16 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 6 ítems | Total $16.75
+2026-04-27 17:41:07 [INFO    ] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+2026-04-27 17:41:07 [INFO    ] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+2026-04-27 17:41:07 [INFO    ] modules.module_database: Base de datos inicializada correctamente
+2026-04-27 17:41:08 [INFO    ] __main__: RODAVI BAR Bot iniciado correctamente.
+2026-04-27 17:41:08 [INFO    ] __main__: Presiona Ctrl+C para detener.
+2026-04-27 17:41:08 [INFO    ] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+2026-04-27 17:41:08 [DEBUG   ] asyncio: Using proactor: IocpProactor
+2026-04-27 18:01:55 [DEBUG   ] modules.module_ai_waiter: [MENU_CACHE] Caché compacto actualizado desde BD.
+2026-04-27 18:01:55 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_clasicas' (~300 tokens)
+2026-04-27 18:02:31 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'micheladas_especiales' (~300 tokens)
+2026-04-27 18:02:32 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Luna Azul
+2026-04-27 18:02:32 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Luna Morada
+2026-04-27 18:02:32 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Michelada Rusa
+2026-04-27 18:02:32 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 18:03:09 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-27 18:03:18 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'tostadas' (~300 tokens)
+2026-04-27 18:03:19 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 3x Tostada Mixta
+2026-04-27 18:03:19 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 18:03:36 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'jugos' (~300 tokens)
+2026-04-27 18:03:36 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 5 msgs → 'El cliente pidió 1 Michelada Luna Azul, 1 Michelada Luna Mor...'
+2026-04-27 18:04:12 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-27 18:04:13 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 7 msgs → 'El cliente pidió 1 Michelada Luna Azul, 1 Michelada Luna Mor...'
+2026-04-27 18:04:19 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Empanada Hawaiana
+2026-04-27 18:04:19 [DEBUG   ] modules.module_cart: [SYNC-IA] Agregado: 1x Batido Con Yogurt
+2026-04-27 18:04:19 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 18:04:32 [DEBUG   ] modules.module_cart: [CARRITO] Sabor actualizado: Batido Con Yogurt → fresa
+2026-04-27 18:04:32 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-27 18:04:33 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 9 msgs → 'El cliente pidió 1 Michelada Luna Azul, 1 Michelada Luna Mor...'
+2026-04-27 18:04:52 [DEBUG   ] modules.module_marketing: [MARKETING] Recovery programado para 1979920742 en 900s
+2026-04-27 18:04:59 [DEBUG   ] modules.module_ai_waiter: [MENU_SMART] → Compacto + sección 'batidos' (~300 tokens)
+2026-04-27 18:05:00 [DEBUG   ] modules.module_ai_waiter: [HISTORIAL] Comprimido 11 msgs → 'El cliente pidió 1 Michelada Luna Azul, 1 Michelada Luna Mor...'
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Luna Azul — $3.50
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Luna Morada — $3.50
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Michelada Rusa — $3.50
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 3x Tostada Mixta — $1.25
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada Hawaiana — $1.00
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido Con Yogurt (Fresa) — $1.50
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Empanada Hawaiana — $1.00
+2026-04-27 18:05:27 [DEBUG   ] modules.module_cart: [RESUMEN] 1x Batido Con Yogurt (Fresa) — $1.50
+2026-04-27 18:05:27 [INFO    ] modules.module_cart: [RESUMEN] Carrito reconstruido: 8 ítems | Total $19.25
