@@ -228,6 +228,7 @@ def init_marketing_db() -> None:
     conn.commit()
     _inicializar_promociones_default(conn)
     conn.close()
+    _migrar_mensajes_promos()   # corrige mensajes de promos existentes en BD
     logger.info("[MARKETING] Tablas de marketing inicializadas.")
 
 
@@ -258,11 +259,11 @@ def _inicializar_promociones_default(conn: sqlite3.Connection) -> None:
         ),
         (
             "Miércoles — 3 Granizados",
-            "3 granizados pequeños por $4.00",
+            "3 Granizados Pequeños por $4.00 — el tamaño está fijo, solo elegir sabores",
             "combo_cantidad",
             json.dumps({"dia_semana": 2, "categoria": "granizado", "cantidad_min": 3}),
             json.dumps({"precio_combo": 4.00, "ahorro": 0.50,
-                        "mensaje": "❄️ Miércoles refrescante: 3 granizados por $4.00 (ahorras $0.50)!"}),
+                        "mensaje": "❄️ Miércoles refrescante: 3 Granizados Pequeños por $4.00 (ahorras $0.50)!"}),
         ),
         (
             "Jueves — 3 Batidos",
@@ -304,6 +305,57 @@ def _inicializar_promociones_default(conn: sqlite3.Connection) -> None:
 
     conn.commit()
     logger.info("[MARKETING] 6 promociones base inicializadas.")
+
+
+def _migrar_mensajes_promos() -> None:
+    """
+    Actualiza mensajes de promos ya existentes en la BD cuando difieren de
+    los valores correctos definidos en el código.
+
+    CASO — Miércoles: el mensaje original decía "3 granizados" sin especificar
+    el tamaño. La IA preguntaba el tamaño aunque la promo lo define como Pequeños.
+    El mensaje correcto dice "3 Granizados Pequeños" para que la IA sepa que el
+    tamaño está fijo y solo pida los 3 sabores.
+
+    Se ejecuta en cada inicio del bot. Solo toca registros cuyo mensaje coincide
+    con el texto viejo; si el admin ya lo modificó desde el panel, no lo cambia.
+    """
+    correcciones = [
+        {
+            "nombre_like": "%Miércoles%",
+            "mensaje_viejo": "❄️ Miércoles refrescante: 3 granizados por $4.00 (ahorras $0.50)!",
+            "mensaje_nuevo": "❄️ Miércoles refrescante: 3 Granizados Pequeños por $4.00 (ahorras $0.50)!",
+            "desc_nueva":    "3 Granizados Pequeños por $4.00 — tamaño fijo, solo elegir sabores",
+        },
+    ]
+    conn = _conn()
+    c = conn.cursor()
+    actualizados = 0
+    for corr in correcciones:
+        c.execute(
+            "SELECT id, beneficio FROM promociones WHERE nombre LIKE ?",
+            (corr["nombre_like"],)
+        )
+        for row in c.fetchall():
+            try:
+                ben = json.loads(row["beneficio"] or "{}")
+                if ben.get("mensaje") == corr["mensaje_viejo"]:
+                    ben["mensaje"] = corr["mensaje_nuevo"]
+                    conn.execute(
+                        "UPDATE promociones SET beneficio=?, descripcion=? WHERE id=?",
+                        (json.dumps(ben, ensure_ascii=False),
+                         corr["desc_nueva"], row["id"])
+                    )
+                    actualizados += 1
+                    logger.info(
+                        f"[MARKETING] Promo miércoles ID {row['id']}: "
+                        f"mensaje actualizado para incluir 'Pequeños'."
+                    )
+            except Exception as e:
+                logger.error(f"[MARKETING] Error migrando promo: {e}")
+    if actualizados:
+        conn.commit()
+    conn.close()
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1014,6 +1066,20 @@ def get_promo_y_descuento_para_carrito(carrito: list) -> tuple:
     msg = ben.get("mensaje", f"Promo: {promo.get('nombre', '')}")
     return msg, descuento, promo.get("nombre", "")
 
+def get_promo_nxm_info() -> dict | None:
+    """
+    Retorna la promo de tipo 'nxm' activa para el día actual, o None.
+
+    Usada por handler_texto._auto_agregar_items_nxm() para detectar si
+    el carrito cumple la condición NxM y auto-agregar el ítem gratis
+    antes de generar el resumen final.
+
+    Verifica hora (verificar_hora=True) para respetar ventanas horarias.
+    """
+    promo = _get_promo_dia_actual(verificar_hora=True)
+    if promo and promo.get("tipo") == "nxm":
+        return promo
+    return None
 
 def get_todas_las_promos() -> list:
     """Retorna todas las promociones (activas e inactivas) para el admin."""

@@ -200,8 +200,13 @@ def init_database():
 
     _auto_sincronizar_productos()
 
-    from modules.module_marketing import init_marketing_db
-    init_marketing_db()
+    # Inicializar tablas del módulo de marketing (llamada segura — no interrumpe si falla)
+    # Crea: promociones, incentivos_otorgados, puntos_fidelidad, broadcasts
+    try:
+        from modules.module_marketing import init_marketing_db
+        init_marketing_db()
+    except Exception as _mkt_err:
+        logger.warning(f"[DB] Módulo de marketing no inicializado: {_mkt_err}")
 
     logger.info('Base de datos inicializada correctamente')
 

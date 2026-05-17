@@ -2,6 +2,7 @@
 #
 # IMPORTADO POR: main_bot.py
 
+import re
 import sys
 import logging
 from pathlib import Path
@@ -18,6 +19,7 @@ from modules.module_payments import (registrar_pago, get_instrucciones_pago,
 from modules.module_orders import generar_numero_orden
 from modules.module_cart import (get_carrito, get_total, get_resumen_carrito,
                                   carrito_vacio, actualizar_sabor, SABORES,
+                                  agregar_item,
                                   parsear_confirmaciones_ia, sincronizar_carrito_desde_ia,
                                   parsear_resumen_y_construir_carrito,
                                   get_contexto_para_ia)
@@ -35,6 +37,8 @@ from modules.module_marketing import (
     promo_ya_mostrada,
     marcar_promo_mostrada,
     get_contexto_promo_para_ia,
+    get_promo_y_descuento_para_carrito,
+    get_promo_nxm_info,
 )
 
 from flow_manager import (
@@ -53,18 +57,12 @@ from flow_manager import (
 
 logger = logging.getLogger(__name__)
 
-# ─────────────────────────────────────────────
-# ESTADOS DONDE EL CARRITO NO SE ACTUALIZA
-# ─────────────────────────────────────────────
 _ESTADOS_SIN_CARRITO = {
     "esperando_comprobante", "pago_verificando",
     "esperando_ubicacion", "evaluando",
     "esperando_confirmacion_pedido"
 }
 
-# ─────────────────────────────────────────────
-# ESTADOS DONDE NO SE SINCRONIZA EL CARRITO
-# ─────────────────────────────────────────────
 _ESTADOS_SIN_SYNC = {
     "esperando_tipo_servicio", "esperando_metodo_pago_bar",
     "esperando_banco_transferencia", "esperando_comprobante",
@@ -73,25 +71,12 @@ _ESTADOS_SIN_SYNC = {
     "esperando_confirmacion_pedido"
 }
 
-# ─────────────────────────────────────────────
-# ESTADOS DONDE NO SE INYECTA EL CONTEXTO DE PROMO A LA IA
-#
-# FIX Bug #2: separado de _ESTADOS_SIN_SYNC porque son dos responsabilidades
-# distintas. _ESTADOS_SIN_SYNC controla la sincronización del carrito;
-# _ESTADOS_SIN_PROMO controla en qué estados la promo es irrelevante para la IA.
-# "esperando_tipo_servicio" NO está aquí → la IA sí recibirá la promo en ese
-# estado, evitando que niegue su existencia cuando el cliente la mencione.
-# ─────────────────────────────────────────────
 _ESTADOS_SIN_PROMO = {
-    "esperando_comprobante",
-    "pago_verificando",
-    "esperando_ubicacion",
-    "evaluando",
-    "pedido_completo",
-    "despedida",
+    "esperando_comprobante", "pago_verificando",
+    "esperando_ubicacion", "evaluando",
+    "pedido_completo", "despedida",
 }
 
-# Frases que indican cambio de método de pago
 _FRASES_CAMBIO_PAGO = [
     "transferencia", "pagar con transferencia", "pago con transferencia",
     "de una", "deuna", "qr", "pagar con qr",
@@ -102,23 +87,232 @@ _FRASES_CAMBIO_PAGO = [
 ]
 
 
+# ─────────────────────────────────────────────
+# HELPERS DE CALIDAD DE RESPUESTA IA
+# ─────────────────────────────────────────────
+
+def _limpiar_despedida_prematura(estado: str, respuesta: str) -> str:
+    """
+    Trunca frases de despedida que la IA incluye incorrectamente en estados
+    donde el flujo de pedido aún no ha terminado (Bug #2 — corregido v2.1).
+
+    En cualquier estado que no sea 'despedida', si detecta una frase de
+    PALABRAS_DESPEDIDA_IA, corta el texto justo antes de ella.
+    Solo trunca si queda contenido útil antes del corte (idx > 0).
+    """
+    if estado == "despedida":
+        return respuesta
+
+    respuesta_lower = respuesta.lower()
+    corte_idx = len(respuesta)
+
+    for frase in PALABRAS_DESPEDIDA_IA:
+        idx = respuesta_lower.find(frase)
+        if 0 < idx < corte_idx:
+            corte_idx = idx
+
+    if corte_idx < len(respuesta):
+        truncada = respuesta[:corte_idx].strip()
+        if truncada:
+            logger.warning(
+                f"[SAFETY-DESPEDIDA] Truncada en estado '{estado}'. "
+                f"Eliminado: '{respuesta[corte_idx:corte_idx+70].strip()}'"
+            )
+            return truncada
+
+    return respuesta
+
+
+def _auto_agregar_items_nxm(telegram_id: str, respuesta: str) -> str:
+    """
+    Para promos NxM (ej: Vie/Sáb — 3 Micheladas Especiales + 1 gratis):
+
+    Si el carrito tiene EXACTAMENTE cant_paga ítems de la categoría promo
+    (sin el ítem gratis todavía), esta función:
+      1. Auto-agrega cant_gratis ítems al carrito (copia del ítem más barato
+         de la categoría ya pedida).
+      2. Inserta la línea del ítem gratis en el texto del resumen, antes del
+         separador "---" que precede a los totales.
+
+    Después de esta función, _forzar_formato_promo_en_resumen encuentra
+    cant_paga + cant_gratis ítems en el carrito y aplica el descuento
+    correctamente.
+
+    NO actúa si el carrito ya tiene cant_paga + cant_gratis o más ítems
+    (significa que la IA ya los incluyó por su cuenta).
+    """
+    try:
+        promo_nxm = get_promo_nxm_info()
+        if not promo_nxm:
+            return respuesta
+
+        import json as _json_nxm
+        cond        = _json_nxm.loads(promo_nxm.get("condicion") or "{}")
+        cat_obj     = cond.get("categoria", "")
+        cant_paga   = int(cond.get("cantidad_paga",   3))
+        cant_gratis = int(cond.get("cantidad_gratis", 1))
+
+        carrito   = get_carrito(telegram_id)
+        items_cat = [i for i in carrito if i.get("categoria") == cat_obj]
+        total_cat = sum(i.get("cantidad", 1) for i in items_cat)
+
+        # Solo actuar cuando el carrito tiene EXACTAMENTE cant_paga ítems
+        # (cliente cumplió la condición, pero el ítem gratis no fue agregado aún)
+        if total_cat != cant_paga:
+            return respuesta
+
+        # Usar el ítem más barato de la categoría como modelo del ítem gratis
+        item_ref   = min(items_cat, key=lambda x: x["precio"])
+        nombre_ref = item_ref["nombre"]
+        precio_ref = item_ref["precio"]
+        sabor_ref  = item_ref.get("sabor")
+        cat_ref    = item_ref["categoria"]
+
+        # ── 1. Agregar al carrito ──────────────────────────────────────
+        agregar_item(telegram_id, nombre_ref, precio_ref, cant_gratis,
+                     cat_ref, sabor_ref)
+        logger.info(
+            f"[NXM-AUTO] {telegram_id}: Auto-agregado {cant_gratis}x "
+            f"'{nombre_ref}' (promo {cant_paga}+{cant_gratis})"
+        )
+
+        # ── 2. Insertar línea en el texto del resumen ──────────────────
+        linea_gratis = f"• {cant_gratis}x {nombre_ref}"
+        if sabor_ref:
+            linea_gratis += f" ({sabor_ref})"
+        linea_gratis += f" — ${precio_ref * cant_gratis:.2f}"
+
+        # Insertar antes del último "---" (separador ítems / totales)
+        pos = respuesta.rfind("---")
+        if pos > 0:
+            respuesta = (
+                respuesta[:pos].rstrip() + "\n" + linea_gratis + "\n"
+                + respuesta[pos:]
+            )
+        else:
+            # Fallback: insertar antes de la línea de Total
+            respuesta = respuesta.replace("💰", linea_gratis + "\n💰", 1)
+
+    except Exception as e:
+        logger.warning(f"[NXM-AUTO] Error al auto-agregar ítem gratis: {e}")
+
+    return respuesta
+
+
+def _forzar_formato_promo_en_resumen(telegram_id: str, respuesta: str) -> str:
+    """
+    Garantiza el formato correcto de 3 líneas para el descuento de promo
+    en el RESUMEN FINAL (v2.4 — con auto-completado NxM).
+
+    NUEVO v2.4:
+        Antes de calcular el descuento, llama a _auto_agregar_items_nxm().
+        Si el carrito tiene exactamente cant_paga ítems de la categoría NxM
+        (sin el ítem gratis), lo agrega automáticamente al carrito y al texto.
+        Esto garantiza que la promo NxM se active aunque la IA haya generado
+        el resumen sin el ítem gratis (caso "nada más" con 3 micheladas).
+
+    FORMATO OBLIGATORIO cuando hay promo activa:
+        💰 Total del Pedido: $16.50 | ⏱ Tiempo: ~15 min
+        💸 Descuento Promo del día: -$3.50
+        ✅ Total con descuento: $13.00
+
+    CAMBIO CRÍTICO v2.3 (mantenido):
+        SIEMPRE recalcula desde get_total() — nunca confía en lo que la IA calculó.
+
+    TAMBIÉN corrige el bug NxM:
+        Elimina líneas "• 1x Producto — $0.00 (gratis por promo)" que la IA
+        a veces genera. El ítem gratis se refleja solo en la línea de descuento.
+
+    Si NO hay descuento activo: limpia líneas de promo espurias y devuelve.
+    """
+    # ── NUEVO v2.4: auto-completar ítems gratis NxM antes de calcular ──
+    respuesta = _auto_agregar_items_nxm(telegram_id, respuesta)
+
+    carrito_actual = get_carrito(telegram_id)
+    try:
+        _, descuento_promo, _ = get_promo_y_descuento_para_carrito(carrito_actual)
+    except Exception as e:
+        logger.warning(f"[PROMO-FORMAT] Error calculando descuento: {e}")
+        descuento_promo = 0.0
+
+    # ── Sin descuento: limpiar residuos de promo que la IA haya añadido ──
+    if descuento_promo <= 0:
+        respuesta = re.sub(r'\n?💡[^\n]*', '', respuesta)
+        respuesta = re.sub(r'\n?💸[^\n]*', '', respuesta)
+        respuesta = re.sub(r'\n?✅\s*Total con descuento[^\n]*', '', respuesta)
+        return respuesta.strip()
+
+    # ── CON DESCUENTO: recalcular SIEMPRE desde el carrito real ──────────
+    # NUNCA confiar en lo que la IA calculó (puede ser $0, doble descuento, etc.)
+
+    # Paso 1: limpiar TODAS las líneas de promo existentes (correctas o no)
+    respuesta = re.sub(r'\n?💸[^\n]*', '', respuesta)
+    respuesta = re.sub(r'\n?✅\s*Total con descuento[^\n]*', '', respuesta)
+    respuesta = re.sub(r'\n?💡[^\n]*', '', respuesta)
+
+    # Paso 2: eliminar líneas de ítem con $0.00 (bug NxM — IA lista ítem gratis a $0)
+    # Ejemplo: "• 1x Michelada Rusa — $0.00 (gratis por promo)"
+    # El carrito ya tiene ese ítem al precio de catálogo, el descuento se muestra en totales.
+    respuesta = re.sub(r'\n[•\-\*]\s*\d+[xX][^\n]*\$0\.00[^\n]*', '', respuesta)
+
+    # Paso 3: total real desde el carrito (fuente de verdad, no el texto de la IA)
+    total_real = get_total(telegram_id)
+    total_con_descuento = max(round(total_real - descuento_promo, 2), 0.0)
+
+    # Paso 4: localizar línea 💰 y reemplazarla con las 3 líneas correctas
+    patron = re.compile(r'(💰[^\n$]*\$)([\d.]+)([^\n]*)', re.IGNORECASE)
+    m = patron.search(respuesta)
+
+    if m:
+        resto_linea = m.group(3)    # " | ⏱ Tiempo: ~15 min"
+        nuevas_lineas = (
+            f"💰 Total del Pedido: ${total_real:.2f}{resto_linea}\n"
+            f"💸 Descuento Promo del día: -${descuento_promo:.2f}\n"
+            f"✅ Total con descuento: ${total_con_descuento:.2f}"
+        )
+        respuesta = patron.sub(nuevas_lineas, respuesta, count=1)
+        logger.info(
+            f"[PROMO-FORMAT] {telegram_id}: "
+            f"${total_real:.2f} - ${descuento_promo:.2f} = ${total_con_descuento:.2f}"
+        )
+    else:
+        # Fallback: no hay línea 💰 en el texto → agregar antes de "¿Todo correcto?"
+        lineas = (
+            f"\n💰 Total del Pedido: ${total_real:.2f}\n"
+            f"💸 Descuento Promo del día: -${descuento_promo:.2f}\n"
+            f"✅ Total con descuento: ${total_con_descuento:.2f}"
+        )
+        if "¿Todo correcto?" in respuesta:
+            respuesta = respuesta.replace("¿Todo correcto?",
+                                          f"{lineas}\n¿Todo correcto?", 1)
+        else:
+            respuesta = respuesta.rstrip() + lineas
+        logger.warning(
+            f"[PROMO-FORMAT] Línea 💰 no hallada para {telegram_id}. "
+            f"Añadidas líneas de descuento al final."
+        )
+
+    return respuesta
+
+
+# ─────────────────────────────────────────────
+# HANDLER PRINCIPAL
+# ─────────────────────────────────────────────
+
 async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user        = update.effective_user
     telegram_id = str(user.id)
     texto       = update.message.text or ""
     log_mensaje(telegram_id, texto, es_bot=False)
 
-    # ── SECURITY: anti-spam ───────────────────────────────────────────────
     permitido, segundos = check_rate_limit(telegram_id)
     if not permitido:
         await update.message.reply_text(msg_spam_bloqueado(segundos))
         return
 
-    # ── Panel admin tiene prioridad ───────────────────────────────────────
     if await handle_admin_mensaje(update, context):
         return
 
-    # ── PERSISTENCIA: restaurar estado si el bot se reinició ─────────────
     _restaurar_sesion_si_necesario(telegram_id)
 
     if telegram_id not in historiales:
@@ -128,7 +322,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     texto_norm    = texto.lower().strip()
     cancelar_recuperacion_carrito(telegram_id, context)
 
-    # ── DELIVERY: precio enviado por repartidor ───────────────────────────
     manejado = await handle_precio_delivery(
         update, context, estados, pedidos_tmp,
         enviar_orden_admin_despacho
@@ -136,12 +329,10 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if manejado:
         return
 
-    # ── Estado: despedida — único estado que silencia el bot ─────────────
     if estado_actual == "despedida":
-        logger.debug(f"[FLUJO] Mensaje ignorado en estado despedida: '{texto[:30]}'")
+        logger.debug(f"[FLUJO] Ignorado en despedida: '{texto[:30]}'")
         return
 
-    # ── Saludo = nueva sesión ─────────────────────────────────────────────
     if any(texto_norm == s or texto_norm.startswith(s + " ") for s in FRASES_SALUDO):
         nueva_sesion(telegram_id)
         estado_actual = "conversando"
@@ -154,7 +345,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         log_mensaje(telegram_id, msg, es_bot=True)
         return
 
-    # ── Solicitud de hablar con admin ─────────────────────────────────────
     if any(f in texto_norm for f in FRASES_ADMIN):
         await update.message.reply_text(
             "Con gusto! El administrador se comunicara contigo en breve.")
@@ -167,12 +357,10 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     es_bot=True)
         return
 
-    # ── Auto-reset si el cliente escribe después de un pedido completado ──
     if estado_actual == "pedido_completo":
         nueva_sesion(telegram_id)
         estado_actual = "conversando"
 
-    # ── Actualizar carrito (solo en estados conversacionales) ─────────────
     if estado_actual not in _ESTADOS_SIN_CARRITO:
         for sabor in SABORES:
             variantes = [sabor, sabor.capitalize(), sabor.upper(),
@@ -180,7 +368,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if texto_norm in variantes:
                 actualizar_sabor(telegram_id, sabor)
                 break
-        # Detectar tipo de servicio mencionado en texto libre
         if any(p in texto_norm for p in ["a domicilio", "domicilio"]):
             pedidos_tmp.setdefault(telegram_id, {})["tipo"] = "domicilio"
         elif any(p in texto_norm for p in ["para llevar", "llevar"]):
@@ -209,7 +396,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "TikTok @rodavibar ⭐"
         )
         estados[telegram_id] = "despedida"
-        # ── Puntos DESPUÉS de la última evaluación y ANTES de la despedida ──
         numero_orden_pts = pedidos_tmp.get(telegram_id, {}).get("numero", "")
         total_pts        = pedidos_tmp.get(telegram_id, {}).get("total", 0)
         if numero_orden_pts and total_pts > 0:
@@ -237,7 +423,7 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _guardar_sesion_bd(telegram_id)
         return
 
-    # ── CAMBIO DE MÉTODO DE PAGO (solo si admin aún no confirmó) ─────────
+    # ── Cambio de método de pago ──────────────────────────────────────────
     if estado_actual == "pago_verificando":
         tipo_pedido    = pedidos_tmp.get(telegram_id, {}).get("tipo", "bar")
         quiere_cambiar = any(f in texto_norm for f in _FRASES_CAMBIO_PAGO)
@@ -264,7 +450,7 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                        {"anterior": metodo_anterior, "orden": numero_orden_cambio})
             return
 
-    # ── CONFIRMACIÓN DIRECTA DE DIRECCIÓN GUARDADA — sin llamar a la IA ──
+    # ── Confirmación directa de dirección guardada ────────────────────────
     if estado_actual == "esperando_datos_domicilio":
         cliente_pre  = get_or_create_user(telegram_id)
         dir_pre      = cliente_pre.get("direccion", "")
@@ -287,10 +473,9 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             else:
                 await update.message.reply_text(MSG_PEDIR_UBICACION)
                 estados[telegram_id] = "esperando_ubicacion"
-            return  # ← sin llamar a la IA
+            return
 
-    # ── Intercept: esperando_tipo_servicio + frase de cierre ─────────────
-    # Evita que la IA re-confirme ítems ya confirmados en el turno anterior.
+    # ── Intercept: tipo_servicio + frase de cierre ────────────────────────
     if estado_actual == "esperando_tipo_servicio":
         texto_norm_clean = texto_norm.strip(",.!? ")
         if any(
@@ -308,16 +493,12 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     numero_orden_actual = pedidos_tmp.get(telegram_id, {}).get("numero", "")
     contexto_carrito    = get_contexto_para_ia(telegram_id, numero_orden_actual)
 
-    # ── FIX Bug #2: inyectar promo usando _ESTADOS_SIN_PROMO (no _ESTADOS_SIN_SYNC)
-    # Esto garantiza que la IA conozca la promo activa incluso en estados como
-    # "esperando_tipo_servicio" o "esperando_confirmacion_pedido", donde antes
-    # se omitía porque esos estados están en _ESTADOS_SIN_SYNC.
     ctx_promo = get_contexto_promo_para_ia()
     if ctx_promo and estado_actual not in _ESTADOS_SIN_PROMO:
         contexto_carrito += f"\n\n{ctx_promo}"
 
-    cliente             = get_or_create_user(telegram_id, user.first_name)
-    respuesta           = chat_with_ai(
+    cliente   = get_or_create_user(telegram_id, user.first_name)
+    respuesta = chat_with_ai(
         texto,
         historiales[telegram_id],
         dict(cliente),
@@ -325,16 +506,23 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         estado=estado_actual
     )
 
+    # Truncar despedidas prematuras antes de procesar
+    respuesta = _limpiar_despedida_prematura(estado_actual, respuesta)
+
     historiales[telegram_id].append({"role": "user",      "content": texto})
     historiales[telegram_id].append({"role": "assistant", "content": respuesta})
     log_mensaje(telegram_id, respuesta, es_bot=True)
 
-    # ── RESUMEN FINAL: IA generó el PASO 5 ───────────────────────────────
+    # ── RESUMEN FINAL ─────────────────────────────────────────────────────
     if "RESUMEN DE TU PEDIDO" in respuesta.upper():
         numero_orden_resumen = (pedidos_tmp.get(telegram_id, {}).get("numero")
                                 or generar_numero_orden())
         pedidos_tmp.setdefault(telegram_id, {})["numero"] = numero_orden_resumen
         parsear_resumen_y_construir_carrito(telegram_id, respuesta)
+
+        # Aplicar formato correcto de 3 líneas con descuento calculado
+        respuesta = _forzar_formato_promo_en_resumen(telegram_id, respuesta)
+
         estados[telegram_id] = "esperando_confirmacion_pedido"
         await _send_safe(update.message.reply_text(
             respuesta,
@@ -343,7 +531,7 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _guardar_sesion_bd(telegram_id)
         return
 
-    # ── SAFETY NET: IA generó despedida sin mostrar el resumen ───────────
+    # ── SAFETY NET: IA generó despedida sin resumen ───────────────────────
     _ESTADOS_CONVERSACIONALES = {
         "conversando", "esperando_tipo_servicio", "esperando_confirmacion_pedido"
     }
@@ -357,9 +545,9 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                            or generar_numero_orden())
         pedidos_tmp.setdefault(telegram_id, {})["numero"] = numero_orden_sn
         if not carrito_vacio(telegram_id):
-            logger.warning(f"[SAFETY NET] Despedida sin resumen — forzando resumen. "
-                           f"Cliente: {telegram_id}")
+            logger.warning(f"[SAFETY NET] Despedida sin resumen — forzando. {telegram_id}")
             resumen_forzado = get_resumen_carrito(telegram_id, numero_orden_sn)
+            resumen_forzado = _forzar_formato_promo_en_resumen(telegram_id, resumen_forzado)
             estados[telegram_id] = "esperando_confirmacion_pedido"
             await update.message.reply_text(
                 "Aquí está el resumen de tu pedido 😊\n\n" + resumen_forzado,
@@ -368,9 +556,8 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _guardar_sesion_bd(telegram_id)
             return
         else:
-            logger.warning(f"[SAFETY NET] Despedida sin resumen — carrito vacío. "
-                           f"Solicitando re-generación. Cliente: {telegram_id}")
-            contexto_fresco = get_contexto_para_ia(telegram_id, numero_orden_sn)
+            logger.warning(f"[SAFETY NET] Carrito vacío — re-generando resumen. {telegram_id}")
+            contexto_fresco   = get_contexto_para_ia(telegram_id, numero_orden_sn)
             respuesta_resumen = chat_with_ai(
                 "El cliente terminó de pedir. Genera el RESUMEN DE TU PEDIDO "
                 "completo en el formato exacto del PASO 5 con todos los ítems "
@@ -382,6 +569,8 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             if "RESUMEN DE TU PEDIDO" in respuesta_resumen.upper():
                 parsear_resumen_y_construir_carrito(telegram_id, respuesta_resumen)
+                respuesta_resumen = _forzar_formato_promo_en_resumen(
+                    telegram_id, respuesta_resumen)
                 estados[telegram_id] = "esperando_confirmacion_pedido"
                 await _send_safe(update.message.reply_text(
                     respuesta_resumen,
@@ -396,14 +585,20 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             nueva_sesion(telegram_id)
             return
 
-    # ── SINCRONIZAR CARRITO CON LO QUE LA IA CONFIRMÓ ────────────────────
+    # ── Sincronizar carrito ───────────────────────────────────────────────
+    _hay_confirmacion = False   # True si la IA confirmó ítems en este turno
     if estado_actual not in _ESTADOS_SIN_SYNC:
         _confirmaciones = parsear_confirmaciones_ia(respuesta)
         if _confirmaciones:
+            _hay_confirmacion = True
             sincronizar_carrito_desde_ia(telegram_id, _confirmaciones)
             if not carrito_vacio(telegram_id):
                 iniciar_recuperacion_carrito(telegram_id, context)
-                sugerencia = get_sugerencia_directa(telegram_id)
+                try:
+                    sugerencia = get_sugerencia_directa(telegram_id)
+                except Exception as _ups_err:
+                    logger.warning(f"[UPSELL] Error: {_ups_err}")
+                    sugerencia = ""
             else:
                 sugerencia = ""
         else:
@@ -413,32 +608,34 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     await update.message.reply_text(respuesta)
 
-    # ── FIX Bug #1: registrar mensaje de upsell en el historial ──────────
-    # Antes el mensaje de upsell se enviaba sin agregarlo a historiales[],
-    # por lo que la IA no tenía contexto cuando el cliente respondía "Ok"
-    # o similar, y no ejecutaba el cambio ofrecido (ej: upgrade pequeña→grande).
-    # Ahora se agrega al historial y al log de conversaciones igual que
-    # cualquier otro mensaje del bot.
     if sugerencia:
         await update.message.reply_text(sugerencia, parse_mode="Markdown")
         historiales[telegram_id].append({"role": "assistant", "content": sugerencia})
         log_mensaje(telegram_id, sugerencia, es_bot=True)
 
-    # ── Enviar promo del día después de cualquier respuesta de menú ───────────
-    # Solo se muestra UNA VEZ por sesión — después se marca como vista.
-    _es_menu = any(p in respuesta for p in ["$", "GRANIZADOS", "MICHELADAS", "JUGOS", "BATIDOS",
-                                             "EMPANADAS", "TOSTADAS", "BEBIDAS"])
-    if _es_menu and not sugerencia and not promo_ya_mostrada(telegram_id):
-        promo_para_menu = get_mensaje_promo_dia()
-        if promo_para_menu:
-            msg_promo = f"🎉 *Promo de hoy:* {promo_para_menu}"
+    # ── Promo del día ─────────────────────────────────────────────────────
+    # Se muestra UNA SOLA VEZ por sesión, en el primer evento que aplique:
+    #   a) Después de que la IA muestra el menú (respuesta contiene precios/categorías)
+    #   b) Después de la primera confirmación de ítem (cliente está pidiendo)
+    # Antes solo se disparaba en (a), por eso el cliente tenía que preguntar "¿Hay promo?".
+    _es_menu = any(p in respuesta for p in ["$", "GRANIZADOS", "MICHELADAS", "JUGOS",
+                                             "BATIDOS", "EMPANADAS", "TOSTADAS", "BEBIDAS"])
+    if (not promo_ya_mostrada(telegram_id)
+            and estado_actual not in _ESTADOS_SIN_PROMO
+            and not sugerencia          # el upsell ya incluyó la promo si corresponde
+            and (_es_menu or _hay_confirmacion)):
+        try:
+            promo_para_mostrar = get_mensaje_promo_dia()
+        except Exception:
+            promo_para_mostrar = ""
+        if promo_para_mostrar:
+            msg_promo = f"🎉 *Promo de hoy:* {promo_para_mostrar}"
             await update.message.reply_text(msg_promo, parse_mode="Markdown")
-            # Registrar en historial para que la IA sepa que la promo fue mostrada
             historiales[telegram_id].append({"role": "assistant", "content": msg_promo})
             log_mensaje(telegram_id, msg_promo, es_bot=True)
             marcar_promo_mostrada(telegram_id)
 
-    # ── Enviar imagen si el cliente preguntó por un producto ──────────────
+    # Imagen de producto
     ruta_imagen = detectar_imagen(texto)
     if ruta_imagen:
         try:
@@ -449,12 +646,9 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.error(f"[IMAGEN] Error al enviar: {e}")
 
     # ═════════════════════════════════════════════════════════════════════
-    # POST-IA: acciones técnicas según estado
-    # La IA ya respondió. Python verifica si hay una selección técnica
-    # válida y ejecuta la acción correspondiente.
+    # POST-IA
     # ═════════════════════════════════════════════════════════════════════
 
-    # ── POST-IA: esperando tipo de servicio ───────────────────────────────
     if estado_actual == "esperando_tipo_servicio":
         tipo_elegido = None
         if any(p in texto_norm for p in ["en el bar", "aqui", "ahi", "aca", "🍺"]) or texto_norm == "1":
@@ -474,7 +668,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 )
         return
 
-    # ── POST-IA: esperando método de pago (bar) — fallback texto ─────────
     if estado_actual == "esperando_metodo_pago_bar":
         numero_orden = pedidos_tmp[telegram_id].get("numero") or generar_numero_orden()
         pedidos_tmp[telegram_id]["numero"] = numero_orden
@@ -532,7 +725,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _guardar_sesion_bd(telegram_id)
         return
 
-    # ── POST-IA: esperando banco para transferencia ───────────────────────
     if estado_actual == "esperando_banco_transferencia":
         banco = None
         if any(p in texto_norm for p in ["pichincha", "bp", "banco p"]):
@@ -558,12 +750,10 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _guardar_sesion_bd(telegram_id)
         return
 
-    # ── POST-IA: esperando comprobante ────────────────────────────────────
     if estado_actual == "esperando_comprobante":
         _guardar_sesion_bd(telegram_id)
         return
 
-    # ── POST-IA: esperando datos de domicilio ─────────────────────────────
     if estado_actual == "esperando_datos_domicilio":
         cliente_actual     = get_or_create_user(telegram_id)
         direccion_guardada = cliente_actual.get("direccion", "")
@@ -601,7 +791,6 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _guardar_sesion_bd(telegram_id)
         return
 
-    # ── POST-IA: esperando ubicación GPS ─────────────────────────────────
     if estado_actual == "esperando_ubicacion":
         _guardar_sesion_bd(telegram_id)
         return
