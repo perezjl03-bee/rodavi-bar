@@ -40,6 +40,25 @@ def _limpiar_cache_ia():
     except Exception:
         pass  # No interrumpir el flujo si falla
 
+
+def _limpiar_estado_marketing(telegram_id: str) -> None:
+    """
+    Resetea el estado de marketing (promo y upsell mostrados) al iniciar nueva sesión.
+
+    BUG RAÍZ: _promo_mostrada y _upsell_mostrado son sets/dicts a nivel de módulo en
+    module_marketing.py. Sin esta limpieza, el estado de la sesión anterior persiste en
+    memoria → la promo y el upsell nunca se muestran a partir de la 2da sesión del mismo
+    cliente en la misma ejecución del bot (aunque el cliente haga /start).
+
+    Usa importación lazy (igual patrón que _limpiar_cache_ia) para evitar ciclo de
+    importación: module_marketing.py importa 'estados' de flow_manager.py.
+    """
+    try:
+        from modules.module_marketing import registrar_sesion_marketing
+        registrar_sesion_marketing(telegram_id)
+    except Exception:
+        pass  # No interrumpir el flujo si module_marketing no está disponible
+
 logger = logging.getLogger(__name__)
 
 
@@ -68,8 +87,20 @@ FRASES_DESPEDIDA = [
     "esta bien", "no hay problema", "claro"
 ]
 FRASES_SALUDO = [
+    # ── Universales ────────────────────────────────────────────────────────
     "hola", "buenas", "buenos dias", "buenas tardes", "buenas noches",
-    "hey", "hi", "saludos", "buen dia", "que tal", "como estan"
+    "hey", "hi", "saludos", "buen dia", "que tal", "como estan",
+    # ── Ecuatorianos coloquiales ───────────────────────────────────────────
+    "oe",                          # informal, muy usado en Ecuador
+    "alo", "aló",                  # saludo telefónico usado a diario
+    "que mas", "qué más",          # equivale a "what's up" en Ecuador
+    "que hay", "qué hay",          # ídem
+    "como estas", "cómo estás",    # saludo personal directo
+    "como te va", "cómo te va",    # casual costeño / serrano
+    "como le va", "cómo le va",    # formal serrano
+    "buenazo",                     # variante entusiasta de "buenas"
+    # ── Inicio explícito de sesión ─────────────────────────────────────────
+    "nuevo pedido", "empezar", "reiniciar",
 ]
 FRASES_CONFIRMACION = [
     "si", "sí", "si es", "si la misma", "misma direccion", "misma dirección",
@@ -134,6 +165,7 @@ MSG_NUEVA_DIR_ENTREGA = (
 _ESTADOS_PERSISTIBLES = {
     "esperando_confirmacion_pedido",
     "esperando_tipo_servicio",
+    "esperando_zona_delivery",          # verificación zona/horario delivery
     "esperando_metodo_pago_bar",
     "esperando_banco_transferencia",
     "esperando_comprobante",
@@ -240,6 +272,80 @@ def detectar_imagen(texto: str) -> str | None:
     return None
 
 
+# Imagen representativa por categoría de menú — usada cuando el cliente
+# pide ver toda una sección (ej: "menu micheladas", "ver los granizados").
+# La llave es el keyword que se busca en el texto del cliente (normalizado).
+_IMAGENES_CATEGORIA: dict[str, str] = {
+    "michelada":   "michelada_tradicional.jpg",
+    "granizado":   "granizado_mango.jpg",
+    "jugo":        "Jugo.JPG",
+    "batido":      "Batido.JPG",
+    "empanada":    "empanada.jpg",
+    "tostada":     "Tostada.jpg",
+    "cafe":        "Taza_cafe.png",
+    "chocolate":   "Taza_chocolate.jpg",
+    "te caliente": "taza_te.jpg",
+}
+
+# Frases que indican solicitud de menú de categoría (no pregunta sobre un producto específico)
+_FRASES_MENU_CATEGORIA = [
+    "menu", "menú", "carta", "ver las", "ver los", "ver el menu", "ver el menú",
+    "que tienen de", "qué tienen de", "cuales son", "cuáles son",
+    "tienen micheladas", "tienen granizados", "tienen jugos", "tienen batidos",
+    "tienen empanadas", "tienen tostadas", "cuánto cuesta", "cuanto cuesta",
+    "que bebidas", "qué bebidas", "que comidas", "qué comidas",
+]
+
+
+def detectar_imagen_categoria(texto: str, respuesta_ia: str = "") -> str | None:
+    """
+    Devuelve la ruta de la imagen representativa de una categoría cuando el
+    cliente pide ver el menú de esa sección completa.
+
+    A diferencia de detectar_imagen() — que requiere que el cliente haga una
+    pregunta informativa sobre un producto específico — esta función activa
+    cuando el cliente pide el listado de una categoría:
+        "menú de micheladas", "ver los granizados", "que jugos tienen", etc.
+
+    Para evitar enviar imágenes en cualquier mensaje que contenga un nombre
+    de categoría, la función SOLO activa si:
+        1. La respuesta de la IA parece un listado de menú (tiene ≥ 2 precios).
+        2. El texto del cliente contiene una frase de solicitud de menú O el
+           texto contiene solo el nombre de la categoría (ej: "micheladas").
+
+    Retorna None si no aplica o si el archivo de imagen no existe.
+    """
+    import re as _re_cat
+    texto_norm = texto.lower().strip()
+    resp_norm  = respuesta_ia.lower()
+
+    # La respuesta debe parecer un menú (al menos 2 precios en formato $X.XX)
+    if len(_re_cat.findall(r'\$\d+[\.,]\d+', resp_norm)) < 2:
+        return None
+
+    # ── Detectar solicitud de categoría en el texto del cliente ───────────
+    es_solicitud_menu = any(f in texto_norm for f in _FRASES_MENU_CATEGORIA)
+
+    # Si el texto no tiene frases de solicitud, verificar que sea solo la
+    # categoría (ej: "micheladas" a secas)
+    if not es_solicitud_menu:
+        # Permitir solo si el texto es muy corto y coincide con una categoría
+        if len(texto_norm.split()) > 3:
+            return None
+
+    # ── Buscar qué categoría pidió el cliente ─────────────────────────────
+    for keyword, imagen in _IMAGENES_CATEGORIA.items():
+        if keyword in texto_norm:
+            ruta = MEDIA_PATH + imagen
+            if os.path.exists(ruta):
+                logger.debug(f"[IMAGEN-CAT] Enviando imagen de categoría '{keyword}': {imagen}")
+                return ruta
+            logger.warning(f"[IMAGEN-CAT] Archivo no encontrado: {ruta}")
+            return None
+
+    return None
+
+
 async def _send_safe(coro, intentos: int = 3, espera: float = 3.0):
     """Ejecuta una coroutine de envío con reintentos ante timeout de Telegram."""
     for intento in range(1, intentos + 1):
@@ -264,7 +370,8 @@ def nueva_sesion(telegram_id: str):
     pedidos_tmp[telegram_id] = {}
     iniciar_carrito(telegram_id)
     eliminar_sesion(telegram_id)
-    _limpiar_cache_ia()   # liberar caché de compresión de historial
+    _limpiar_cache_ia()             # liberar caché de compresión de historial
+    _limpiar_estado_marketing(telegram_id)  # resetear promo y upsell de sesión anterior
 
 
 def _guardar_sesion_bd(telegram_id: str) -> None:
@@ -389,6 +496,22 @@ def teclado_tipo_servicio():
         [InlineKeyboardButton("🍺 En el bar",    callback_data="tipo_servicio|bar")],
         [InlineKeyboardButton("🥡 Para llevar",  callback_data="tipo_servicio|llevar")],
         [InlineKeyboardButton("🛵 A domicilio",  callback_data="tipo_servicio|domicilio")],
+    ])
+
+
+def teclado_zonas_delivery() -> InlineKeyboardMarkup:
+    """
+    Botones de parroquia para verificar cobertura y horario del delivery.
+
+    Horarios por zona:
+        Tosagua (Centro)                 → 14:00 – 22:00
+        La Estancilla / Bachillero / Otros → 14:00 – 19:00
+    """
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("🏘️ La Estancilla", callback_data="zona_delivery|la_estancilla")],
+        [InlineKeyboardButton("🏘️ Bachillero",    callback_data="zona_delivery|bachillero")],
+        [InlineKeyboardButton("🏙️ Tosagua",       callback_data="zona_delivery|tosagua")],
+        [InlineKeyboardButton("📍 Otros",          callback_data="zona_delivery|otros")],
     ])
 
 
@@ -652,6 +775,13 @@ async def _procesar_tipo_servicio(context, telegram_id: str, tipo_elegido: str,
     if tipo_elegido == "bar":
         estados[telegram_id] = "esperando_metodo_pago_bar"
         await _enviar("¿Cómo deseas pagar? 💳", reply_markup=teclado_metodo_pago_bar())
+    elif tipo_elegido == "domicilio":
+        estados[telegram_id] = "esperando_zona_delivery"
+        await _enviar(
+            "🛵 ¿En qué parroquia está tu domicilio?\n\n"
+            "_Esto nos permite confirmar que hay servicio disponible en tu zona ahora mismo_ 😊",
+            reply_markup=teclado_zonas_delivery()
+        )
     else:
         estados[telegram_id] = "esperando_banco_transferencia"
         await _enviar(get_opciones_pago_texto(tipo_elegido))

@@ -14,8 +14,8 @@ BASE_DIR = Path(__file__).resolve().parent
 
 # Tokens y credenciales
 TELEGRAM_TOKEN      = os.getenv('TELEGRAM_BOT_TOKEN')
-GROQ_API_KEY        = os.getenv('GROQ_API_KEY')
-ADMIN_CHAT_ID       = int(os.getenv('ADMIN_CHAT_ID'))       # Admin del negocio (acceso total)
+GROQ_API_KEY        = os.getenv('GROQ_API_KEY')          # Sigue en uso para Whisper (voz)
+ADMIN_CHAT_ID       = int(os.getenv('ADMIN_CHAT_ID'))     # Admin del negocio (acceso total)
 
 # Datos bancarios
 BANCO_PICHINCHA_CUENTA    = os.getenv('BANCO_CUENTA',  '2209790808')
@@ -35,9 +35,31 @@ COMPROBANTES_PATH = str(BASE_DIR / 'data'  / 'comprobantes')
 REPORTS_PATH      = str(BASE_DIR / 'reports')
 MEDIA_PATH        = str(BASE_DIR / 'media' / 'menu_images') + os.sep
 
-# Modelo IA
-# GROQ_MODEL = 'llama-3.1-8b-instant'
-GROQ_MODEL = 'llama-3.3-70b-versatile'
+# ─────────────────────────────────────────────
+# PROVEEDOR DE IA — CHAT DEL MESERO
+#
+# AI_PROVIDER = 'deepseek'  →  api.deepseek.com (RECOMENDADO)
+#   • 5 millones de tokens gratis al crear cuenta nueva
+#   • Luego ~$0.28/M tokens de entrada, $0.42/M de salida (muy barato)
+#   • Sin rate-limits en el plan de pago, estables en el gratuito
+#   • Obtener clave: https://platform.deepseek.com → API Keys
+#
+# AI_PROVIDER = 'groq'  →  fallback al comportamiento anterior
+#   • Solo recomendado si no tienes clave DeepSeek disponible
+#
+# NOTA: La transcripción de VOZ (Whisper) SIEMPRE usa Groq — tiene
+#       cuota de audio separada (100 min/día gratis) que NO comparte
+#       tokens con el chat. Groq sigue siendo necesario para la voz.
+# ─────────────────────────────────────────────
+AI_PROVIDER = os.getenv('AI_PROVIDER', 'deepseek')
+
+# DeepSeek — clave en https://platform.deepseek.com
+DEEPSEEK_API_KEY  = os.getenv('DEEPSEEK_API_KEY')
+DEEPSEEK_BASE_URL = os.getenv('DEEPSEEK_BASE_URL', "https://api.deepseek.com")
+DEEPSEEK_MODEL    = os.getenv('DEEPSEEK_MODEL', 'deepseek-chat')   # DeepSeek-V3
+
+# Groq — fallback para chat y permanente para Whisper
+GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
 
 # Tiempos de espera (en segundos)
 PAGO_ESPERA_INICIAL   = 300   # 5 min antes del primer recordatorio de comprobante

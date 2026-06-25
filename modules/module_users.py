@@ -11,20 +11,30 @@ def get_connection():
     conn.row_factory = sqlite3.Row
     return conn
 
-def get_or_create_user(telegram_id: str, nombre: str = None) -> dict:
-    """Busca el usuario, si no existe lo crea automáticamente"""
+def get_or_create_user(telegram_id: str, nombre: str = None, username: str = None) -> dict:
+    """
+    Busca el usuario, si no existe lo crea automáticamente.
+    Si se pasa username, lo actualiza siempre (los usuarios pueden cambiarlo).
+    """
     conn = get_connection()
     c = conn.cursor()
     c.execute('SELECT * FROM usuarios WHERE telegram_id = ?', (telegram_id,))
     user = c.fetchone()
     if not user:
         c.execute(
-            'INSERT INTO usuarios (telegram_id, nombre, rol) VALUES (?, ?, ?)',
-            (telegram_id, nombre or 'Cliente', ROL_CLIENTE)
+            'INSERT INTO usuarios (telegram_id, nombre, rol, username) VALUES (?, ?, ?, ?)',
+            (telegram_id, nombre or 'Cliente', ROL_CLIENTE, username)
         )
         conn.commit()
         c.execute('SELECT * FROM usuarios WHERE telegram_id = ?', (telegram_id,))
         user = c.fetchone()
+    elif username is not None:
+        # Actualizar username siempre — el usuario puede haber cambiado su @handle
+        conn.execute(
+            'UPDATE usuarios SET username = ? WHERE telegram_id = ?',
+            (username, telegram_id)
+        )
+        conn.commit()
     conn.close()
     return dict(user)
 
@@ -40,7 +50,8 @@ def get_user_rol(telegram_id: str) -> str:
 def update_user_field(telegram_id: str, campo: str, valor):
     """Actualiza un campo específico del usuario"""
     campos_permitidos = ['nombre', 'direccion', 'ubicacion_lat',
-                         'ubicacion_lon', 'preferencias', 'datos_facturacion', 'cedula']
+                         'ubicacion_lon', 'preferencias', 'datos_facturacion',
+                         'cedula', 'username']
     if campo not in campos_permitidos:
         return False
     conn = get_connection()

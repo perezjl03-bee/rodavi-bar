@@ -40,6 +40,7 @@ from modules.module_database import (
     cambiar_carga_delivery,
     pre_guardar_ubicacion_entrega,
 )
+from modules.module_orders import actualizar_estado_pedido
 from modules.module_security import log_accion
 
 
@@ -489,6 +490,19 @@ async def notificar_delivery_pedido_listo(context,
         reply_markup=teclado_delivery_entregado(numero_orden, telegram_cliente)
     )
 
+    # Pedir ubicación en tiempo real AHORA — el delivery está a punto de moverse.
+    # Esto permite al cliente seguir al repartidor con /estado mientras espera su pedido.
+    await context.bot.send_message(
+        chat_id=int(delivery_id),
+        text=(
+            "📍 *Antes de salir:* comparte tu ubicación en tiempo real para "
+            "que el cliente pueda seguirte en el mapa mientras llevas el pedido.\n\n"
+            "📎 → *Ubicación* → *Compartir ubicación en tiempo real*\n"
+            "_(Elige 1 hora — se actualiza automáticamente mientras te mueves)_"
+        ),
+        parse_mode="Markdown"
+    )
+
     context.job_queue.run_once(
         recordatorio_entrega_delivery,
         when=DELIVERY_ESPERA_ENTREGA,
@@ -611,7 +625,8 @@ async def handle_callback_cliente_recibio(query, context,
                                            enviar_pregunta_evaluacion_fn) -> None:
     """
     Llamado desde handle_botones() cuando el cliente confirma haber recibido
-    su pedido conforme. Inicia el flujo de evaluación.
+    su pedido conforme. Marca el pedido como 'entregado' en la BD e inicia
+    el flujo de evaluación.
     """
     try:
         await query.edit_message_text(
@@ -619,6 +634,9 @@ async def handle_callback_cliente_recibio(query, context,
         )
     except Exception:
         pass
+
+    # Persistir estado final en la tabla pedidos
+    actualizar_estado_pedido(numero_orden, "entregado")
 
     log_accion(telegram_cliente, "cliente_confirmo_recepcion",
                {"numero_orden": numero_orden})
@@ -650,6 +668,9 @@ async def handle_callback_cliente_inconforme(query, context,
         )
     except Exception:
         pass
+
+    # El pedido llegó (aunque con problema) → estado entregado en la BD
+    actualizar_estado_pedido(numero_orden, "entregado")
 
     log_accion(telegram_cliente, "cliente_recibio_inconforme",
                {"numero_orden": numero_orden})

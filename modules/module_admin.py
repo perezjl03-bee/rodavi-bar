@@ -32,6 +32,16 @@ from telegram.ext import ContextTypes
 from config import (ROL_CLIENTE, ROL_DELIVERY, ROL_EMPLEADO, ROL_ADMIN_NEGOCIO)
 from modules.module_security import (get_rol, check_rol, log_accion,
                                       get_auditoria, ROLES_ADMIN_SISTEMA)
+from modules.module_marketing import (
+    pant_marketing_admin        as _pant_marketing_admin_fn,
+    handle_marketing_callback   as _handle_marketing_callback_fn,
+    handle_marketing_texto      as _handle_marketing_texto_fn,
+)
+from modules.module_copilot import (
+    pant_copiloto,
+    procesar_mensaje_copiloto,
+    handle_copilot_callback,
+)
 from modules.module_database import (
     get_connection,
     get_horarios, get_horario_dia, actualizar_horario,
@@ -119,10 +129,11 @@ async def _resp(query, texto, teclado=None):
 
 def _limpiar_tmp(ctx):
     for k in ["_nu_tid","_nu_nombre","_nu_dir","_nu_tel",
+              "_nu_vehiculo","_nu_target_id","_nu_rol",
               "_np_nombre","_np_cat","_np_grupo","_np_precio","_np_desc",
               "_np_costo","_np_tiempo","_np_imagen","_np_activo",
               "_nombre_nuevo","_deliv_id","_deliv_nombre","_deliv_vehiculo",
-              "_sab_actual"]:
+              "_sab_actual","_cop_pending"]:
         ctx.user_data.pop(k, None)
 
 # ─────────────────────────────────────────────
@@ -155,8 +166,10 @@ def _kbd_main(tid):
          _btn("📋 Pedidos activos", f"{PFX}nav|pedidos")],
         [_btn("📊 Reportes",        f"{PFX}nav|reportes"),
          _btn("⭐ Sugerencias",     f"{PFX}nav|sugerencias")],
-        [_btn("🛵 Delivery",        f"{PFX}nav|delivery"),
-         _btn("🔧 Sistema",         f"{PFX}nav|sistema")],
+        [_btn("📢 Marketing",        f"{PFX}nav|marketing"),
+         _btn("🛵 Delivery",        f"{PFX}nav|delivery")],
+        [_btn("🤖 Copiloto IA",     f"{PFX}nav|copiloto")],
+        [_btn("🔧 Sistema",         f"{PFX}nav|sistema")],
     ])
 
 # ─────────────────────────────────────────────
@@ -170,6 +183,16 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
         await query.answer("Sin permiso.", show_alert=True)
         return
 
+    # ── Callbacks de marketing (prefijo mkt_) — interceptar antes del parseo adm_ ──
+    if query.data.startswith("mkt_"):
+        await _handle_marketing_callback_fn(update, context, tid)
+        return
+
+    # ── Callbacks del copiloto (prefijo cop_) ────────────────────────────
+    if query.data.startswith("cop_"):
+        await handle_copilot_callback(update, context, tid)
+        return
+
     data   = query.data[len(PFX):]
     partes = data.split("|")
     accion = partes[0]
@@ -179,15 +202,20 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
     # ── NAV ──────────────────────────────────────────────────────────────
     if accion == "nav":
         d = p1
-        if   d == "main":        await _resp(query, _txt_main(), _kbd_main(tid))
+        if d == "main":
+            context.user_data.pop("admin_estado", None)
+            context.user_data.pop("_cop_pending", None)
+            await _resp(query, _txt_main(), _kbd_main(tid))
         elif d == "usuarios":    await _pant_usuarios(query, tid)
         elif d == "productos":   await _pant_productos(query, tid)
         elif d == "horarios":    await _pant_horarios(query, tid)
         elif d == "pedidos":     await _pant_pedidos(query, tid)
         elif d == "reportes":    await _pant_reportes(query, tid)
         elif d == "sugerencias": await _pant_sugerencias(query, tid)
+        elif d == "marketing":   await _pant_marketing_admin_fn(query, tid)
         elif d == "delivery":    await _pant_delivery(query, tid)
         elif d == "sistema":     await _pant_sistema(query, tid)
+        elif d == "copiloto":    await pant_copiloto(query, tid, context)
         elif d == "usr_list":
             await _list_usuarios(query, tid, int(p2) if p2.isdigit() else 0)
         elif d == "usr_det":     await _det_usuario(query, tid, p2)
@@ -220,7 +248,20 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
             "*INGRESAR USUARIO*\n\nPaso 1/5 — Telegram ID\n\n"
             "Escribe el ID de Telegram del nuevo usuario.\n\n"
             "_Escribe /cancelar para salir._")
-    elif accion == "usr_crear":  await _crear_usuario(query, context, tid, p1, p2)
+    elif accion == "usr_crear":
+        if p2 == ROL_DELIVERY:
+            # Delivery necesita datos extra: vehículo y placa antes de crear
+            context.user_data["_nu_target_id"] = p1
+            context.user_data["_nu_rol"]        = p2
+            context.user_data["admin_estado"]   = "usr_del_vehiculo"
+            nombre_tmp = context.user_data.get("_nu_nombre", "")
+            await _resp(query,
+                f"*INGRESAR DELIVERY*\n\nNombre: *{nombre_tmp}*\n\n"
+                f"Paso adicional — Tipo de vehículo\n"
+                f"Escribe: Moto, Auto, Bicicleta, etc.\n\n"
+                "_Escribe /cancelar para salir._")
+        else:
+            await _crear_usuario(query, context, tid, p1, p2)
     elif accion == "usr_rol":    await _sel_rol(query, tid, p1)
     elif accion == "usr_setrole":await _aplicar_rol(query, tid, p1, p2)
     elif accion == "usr_toggle": await _toggle_usuario(query, tid, p1, p2 == "1")
@@ -330,12 +371,48 @@ async def handle_admin_callback(update: Update, context: ContextTypes.DEFAULT_TY
     elif accion == "deliv_list": await _list_repartidores(query, tid)
     elif accion == "deliv_det":  await _det_repartidor(query, tid, p1)
     elif accion == "deliv_nuevo":
-        context.user_data["admin_estado"] = "deliv_esperando_id"
+        # El registro de delivery se hace desde Usuarios → Ingresar usuario → Rol: Delivery
         await _resp(query,
-            "*NUEVO REPARTIDOR*\n\nEscribe el Telegram ID del repartidor.\n\n"
-            "_Escribe /cancelar para salir._")
+            "Para registrar un repartidor:\n\n"
+            "*Usuarios → Ingresar usuario → Rol: Delivery*\n\n"
+            "El sistema pedirá automáticamente el vehículo y la placa al elegir ese rol.",
+            _kbd([[_btn("👥 Ir a Usuarios", f"{PFX}nav|usuarios")],
+                  [_btn_v("delivery")]]))
     elif accion == "deliv_toggle":
         await _toggle_repartidor(query, tid, p1, p2 == "1")
+
+    # ── RESPONDER A CLIENTE POR EL BOT ───────────────────────────────────
+    # Generado desde la notificación de "Solicitud de contacto" en handler_texto.py.
+    # p1 = telegram_id del cliente al que hay que responder.
+    elif accion == "msg":
+        if not p1:
+            await query.answer("ID de cliente no encontrado.", show_alert=True)
+            return
+        _limpiar_tmp(context)
+        context.user_data["admin_estado"] = "msg_esp_texto"
+        context.user_data["admin_param"]  = p1
+        # Obtener nombre del cliente para personalizar el prompt
+        try:
+            from modules.module_users import get_or_create_user as _gou_msg
+            _cli_msg = _gou_msg(p1)
+            _cli_nombre_msg = _cli_msg.get("nombre") or "el cliente"
+        except Exception:
+            _cli_nombre_msg = "el cliente"
+        # Quitar el botón de la notificación original para indicar que se está procesando
+        try:
+            await query.edit_message_reply_markup(reply_markup=None)
+        except Exception:
+            pass
+        await context.bot.send_message(
+            chat_id=int(tid),
+            text=(
+                f"✍️ *Responder a {_cli_nombre_msg}*\n\n"
+                f"Escribe el mensaje que quieres enviarle.\n"
+                f"El cliente lo recibirá como un mensaje del bot de RODAVI BAR.\n\n"
+                f"_Escribe /cancelar para salir sin enviar._"
+            ),
+            parse_mode="Markdown"
+        )
 
 
 # ─────────────────────────────────────────────
@@ -350,7 +427,10 @@ async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYP
         context.user_data.pop("admin_estado", None)
         return False
 
-    texto = (update.message.text or "").strip()
+    texto = (
+        context.user_data.pop('_voz_para_admin', None)
+        or (update.message.text or "")
+    ).strip()
     param = context.user_data.get("admin_param", "")
 
     if texto.lower() in ["/cancelar", "cancelar"]:
@@ -358,6 +438,49 @@ async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYP
         context.user_data.pop("admin_param",  None)
         _limpiar_tmp(context)
         await update.message.reply_text("Operacion cancelada. Usa /admin para volver al panel.")
+        return True
+
+    # ── MARKETING: delegar estados mkt_ a module_marketing.py ────────────
+    if estado.startswith("mkt_"):
+        return await _handle_marketing_texto_fn(update, context)
+
+    # ── COPILOTO: delegar a module_copilot.py ─────────────────────────────
+    if estado == "copiloto_activo":
+        await procesar_mensaje_copiloto(tid, texto, update, context)
+        return True
+
+    # ── RESPONDER A CLIENTE POR EL BOT ───────────────────────────────────
+    if estado == "msg_esp_texto":
+        target_id = param  # telegram_id del cliente
+        context.user_data.pop("admin_estado", None)
+        context.user_data.pop("admin_param",  None)
+        if not texto:
+            await update.message.reply_text(
+                "El mensaje estaba vacío. Operación cancelada.\n_Usa /admin para continuar._",
+                parse_mode="Markdown"
+            )
+            return True
+        try:
+            await context.bot.send_message(
+                chat_id=int(target_id),
+                text=f"📩 *Mensaje de RODAVI BAR:*\n\n{texto}",
+                parse_mode="Markdown"
+            )
+            await update.message.reply_text(
+                f"✅ *Mensaje enviado correctamente.*\n\n"
+                f"El cliente con ID `{target_id}` ya lo recibió.\n\n"
+                f"_Usa /admin para continuar._",
+                parse_mode="Markdown"
+            )
+            log_accion(tid, "mensaje_enviado_a_cliente", {"target": target_id, "preview": texto[:60]})
+        except Exception as _e_msg:
+            await update.message.reply_text(
+                f"❌ *No se pudo enviar el mensaje.*\n\n"
+                f"Error: `{_e_msg}`\n\n"
+                f"Esto ocurre si el cliente nunca inició el bot o lo bloqueó.\n"
+                f"_Usa /admin para continuar._",
+                parse_mode="Markdown"
+            )
         return True
 
     # ── USUARIO NUEVO ────────────────────────────────────────────────────
@@ -403,6 +526,66 @@ async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYP
         await update.message.reply_text(
             f"*Paso 5/5 — Rol*\n\nID: `{tid_nuevo}`\nNombre: *{nombre}*\n\nSelecciona el rol:",
             reply_markup=_kbd(filas), parse_mode="Markdown")
+        return True
+
+    # ── DELIVERY — vehículo y placa (pasos extra al elegir rol Delivery) ──
+    if estado == "usr_del_vehiculo":
+        if len(texto.strip()) < 2:
+            await update.message.reply_text(
+                "Por favor escribe el tipo de vehículo (ej: Moto, Auto).\n_/cancelar_",
+                parse_mode="Markdown")
+            return True
+        context.user_data["_nu_vehiculo"] = texto.strip()
+        context.user_data["admin_estado"] = "usr_del_placa"
+        nombre_tmp = context.user_data.get("_nu_nombre", "")
+        await update.message.reply_text(
+            f"Nombre: *{nombre_tmp}*\nVehículo: *{texto.strip()}*\n\n"
+            f"Placa del vehículo _(o 'ninguna' si no tiene)_:",
+            parse_mode="Markdown")
+        return True
+
+    if estado == "usr_del_placa":
+        vehiculo   = context.user_data.pop("_nu_vehiculo",  "")
+        target_id  = context.user_data.pop("_nu_target_id", "")
+        rol_del    = context.user_data.pop("_nu_rol",        ROL_DELIVERY)
+        nombre_del = context.user_data.pop("_nu_nombre",    "Repartidor")
+        direccion  = context.user_data.pop("_nu_dir",        None)
+        telefono   = context.user_data.pop("_nu_tel",        None)
+        context.user_data.pop("_nu_tid",      None)
+        context.user_data.pop("admin_estado", None)
+        context.user_data.pop("admin_param",  None)
+        placa = None if texto.strip().lower() == "ninguna" else texto.strip()
+        # ── Crear/actualizar en tabla usuarios ──────────────────────────────
+        conn = get_connection()
+        c    = conn.cursor()
+        c.execute("SELECT id FROM usuarios WHERE telegram_id=?", (target_id,))
+        existe = c.fetchone()
+        if existe:
+            conn.execute(
+                "UPDATE usuarios SET nombre=?, rol=?, telefono=? WHERE telegram_id=?",
+                (nombre_del, rol_del, telefono, target_id))
+            accion_txt = "actualizado"
+        else:
+            conn.execute(
+                "INSERT INTO usuarios (telegram_id, nombre, rol, direccion, telefono) "
+                "VALUES (?,?,?,?,?)",
+                (target_id, nombre_del, rol_del, direccion, telefono))
+            accion_txt = "registrado"
+        conn.commit(); conn.close()
+        # ── Crear/actualizar en tabla repartidores ──────────────────────────
+        registrar_repartidor(target_id, nombre_del, vehiculo, placa)
+        log_accion(tid, "delivery_registrado",
+                   {"target": target_id, "vehiculo": vehiculo, "placa": placa})
+        await update.message.reply_text(
+            f"✅ *Delivery {accion_txt}*\n"
+            f"━━━━━━━━━━━━━━━━━━━━━\n"
+            f"🆔 ID: `{target_id}`\n"
+            f"👤 Nombre: *{nombre_del}*\n"
+            f"🚗 Vehículo: {vehiculo}\n"
+            f"🔢 Placa: {placa or 'No registrada'}\n\n"
+            f"Aparece como disponible en el panel Delivery.\n"
+            f"Usa /admin para continuar.",
+            parse_mode="Markdown")
         return True
 
     # ── EDITAR USUARIO ────────────────────────────────────────────────────
@@ -715,6 +898,25 @@ async def handle_admin_mensaje(update: Update, context: ContextTypes.DEFAULT_TYP
         context.user_data.pop("admin_estado", None); context.user_data.pop("admin_param", None)
         exito = registrar_repartidor(tid_d, nombre_d, vehiculo, placa)
         if exito:
+            # Asegurar que también exista en la tabla usuarios con rol='delivery'
+            # para que el bot gestione correctamente sus mensajes de texto.
+            conn_del = get_connection()
+            c_del    = conn_del.cursor()
+            c_del.execute("SELECT id, rol FROM usuarios WHERE telegram_id=?", (tid_d,))
+            usr_del = c_del.fetchone()
+            if not usr_del:
+                conn_del.execute(
+                    "INSERT INTO usuarios (telegram_id, nombre, rol) VALUES (?,?,'delivery')",
+                    (tid_d, nombre_d)
+                )
+                logger.info(f"[ADMIN] Usuario delivery creado en tabla usuarios: {tid_d} ({nombre_d})")
+            elif usr_del["rol"] != ROL_DELIVERY:
+                conn_del.execute(
+                    "UPDATE usuarios SET nombre=?, rol='delivery' WHERE telegram_id=?",
+                    (nombre_d, tid_d)
+                )
+            conn_del.commit()
+            conn_del.close()
             log_accion(tid, "repartidor_registrado", {"target": tid_d, "nombre": nombre_d})
             await update.message.reply_text(
                 f"*Repartidor registrado*\nID: `{tid_d}`\nNombre: {nombre_d}\nVehiculo: {vehiculo}\nPlaca: {placa or 'No registrada'}\n\nUsa /admin.",
@@ -884,6 +1086,11 @@ async def _crear_usuario(query, context, tid, target_id, rol):
                f"Rol: *{ETIQUETAS_ROL.get(rol, rol)}*\n"
                f"Telefono: {telefono or 'No registrado'}\nDireccion: {direccion or 'No registrada'}")
     conn.commit(); conn.close()
+    # Si el nuevo usuario es delivery, asegurar que también exista en repartidores
+    # para que el bot pueda asignarle entregas automáticamente.
+    if rol == ROL_DELIVERY:
+        registrar_repartidor(target_id, nombre)
+        msg += "\n\n🛵 _Registrado también en el panel de Delivery._"
     log_accion(tid, "usuario_creado", {"target": target_id, "rol": rol})
     await _resp(query, msg, _kbd([[_btn_v("usuarios")]]))
 
@@ -908,6 +1115,9 @@ async def _aplicar_rol(query, tid, target_id, nuevo_rol):
     if not u: conn.close(); await query.answer("No encontrado.", show_alert=True); return
     conn.execute("UPDATE usuarios SET rol=? WHERE telegram_id=?", (nuevo_rol, target_id))
     conn.commit(); conn.close()
+    # Si el nuevo rol es delivery, asegurar que también tenga registro en repartidores
+    if nuevo_rol == ROL_DELIVERY:
+        registrar_repartidor(target_id, u["nombre"])
     log_accion(tid, "rol_cambiado", {"target": target_id, "anterior": u["rol"], "nuevo": nuevo_rol})
     await _resp(query,
         f"Rol actualizado:\n*{u['nombre'] or target_id}*\n"
@@ -1261,17 +1471,21 @@ async def _pant_delivery(query, tid):
     conn.close()
     await _resp(query,
         f"*GESTION DE DELIVERY*\n━━━━━━━━━━━━━━━━━━━━━\n"
-        f"Registrados: *{total}*  Disponibles: *{act}*  En curso: *{cur}*\n\nQue deseas hacer?",
-        _kbd([[_btn("Ver repartidores", f"{PFX}deliv_list|")],
-              [_btn("➕ Registrar",      f"{PFX}deliv_nuevo|")],
+        f"Registrados: *{total}*  Disponibles: *{act}*  En curso: *{cur}*\n\n"
+        f"_Para registrar un nuevo repartidor: Usuarios → Ingresar usuario → Rol: Delivery_",
+        _kbd([[_btn("Ver repartidores",  f"{PFX}deliv_list|")],
+              [_btn("👥 Ir a Usuarios",  f"{PFX}nav|usuarios")],
               [_btn_v("main")]]))
 
 async def _list_repartidores(query, tid):
     conn = get_connection(); c = conn.cursor()
     c.execute("SELECT * FROM repartidores ORDER BY disponible DESC, nombre"); lista = [dict(r) for r in c.fetchall()]; conn.close()
     if not lista:
-        await _resp(query, "No hay repartidores.",
-                    _kbd([[_btn("➕ Registrar", f"{PFX}deliv_nuevo|")],[_btn_v("delivery")]])); return
+        await _resp(query,
+            "No hay repartidores registrados.\n\n"
+            "_Para agregar uno: Usuarios → Ingresar usuario → Rol: Delivery_",
+            _kbd([[_btn("👥 Ir a Usuarios", f"{PFX}nav|usuarios")],
+                  [_btn_v("delivery")]])); return
     filas = [[_btn(f"{'🟢' if r['disponible'] else '🔴'} {(r.get('nombre') or r['telegram_id'])[:16]} | {r.get('vehiculo') or '?'} | {r.get('entregas_activas') or 0} activas",
                    f"{PFX}deliv_det|{r['telegram_id']}")]
              for r in lista]

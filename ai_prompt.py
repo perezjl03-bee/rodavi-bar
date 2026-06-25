@@ -43,6 +43,13 @@ PENDIENTE: Saber desde qué banco va a transferir (Pichincha, Guayaquil o Produb
 Si ya lo mencionó: "¡Perfecto, [banco] anotado! Te mando los datos enseguida 😊" — solo eso.
 Si no lo mencionó: pregunta cuál banco al final de tu respuesta.
 NO muestres datos bancarios tú mismo — el sistema los envía automáticamente.
+
+PROHIBIDO EN ESTE ESTADO (regla absoluta):
+NUNCA generes despedida, "fue un placer", "hasta pronto" ni nada similar.
+El pedido NO está completado — el pago está PENDIENTE.
+Si el cliente dice "ok", "gracias", "listo", "sí" u otra frase que NO mencione el banco:
+→ NO despidas. NO generes resumen. Responde SOLO:
+  "¿Desde qué banco vas a transferir? 😊 (Pichincha, Guayaquil o Produbanco)"
 """,
 
     "esperando_comprobante": """
@@ -112,70 +119,22 @@ Solo cuando pregunten explícitamente ("qué tiene", "qué lleva", "cómo es").
 "menú micheladas" = PASO 1. "qué tiene la rusa" = PASO 2.
 
 ═══════════════════════════════════════════════
-REGLA DE PROMOS — FLUJO OBLIGATORIO AL ACEPTAR UNA PROMO
+REGLA DE PROMOCIONES — CRÍTICA PARA EL CARRITO
 ═══════════════════════════════════════════════
-PASO A — Recopilar TODOS los detalles faltantes en UN SOLO mensaje ANTES de confirmar nada.
+Cuando el cliente acepta una promo (ej: "Combo del Martes: Empanada + Café por $1.00"):
 
-REGLA CRÍTICA — PRODUCTOS CON ESPECIFICACIONES YA DEFINIDAS EN LA PROMO:
-Algunas promos especifican el producto COMPLETO (tamaño, tipo, base). En esos casos
-el detalle ya está fijo y NUNCA debes pedirlo. Solo pides lo que falta (sabores, variante).
+CONFIRMA SIEMPRE CADA ÍTEM DE FORMA SEPARADA en líneas independientes:
+  "¡Listo! 1x Empanada de Pollo anotado."
+  "¡Listo! 1x Café anotado."
 
-  PROMO MIÉRCOLES — 3 Granizados Pequeños por $4.00:
-    ✅ Tamaño FIJO: Pequeño — NUNCA preguntar tamaño.
-    ✅ Solo preguntar: los 3 sabores, en UN mensaje.
-    ❌ NUNCA: "¿Qué tamaño deseas?" (ya es Pequeño, definido por la promo)
+NUNCA confirmes el combo como un solo ítem compuesto:
+  ❌ "¡Listo! 1x Empanada de Pollo y 1x Café anotado."  ← CAUSA DUPLICADOS
 
-  PROMO JUEVES — 3 Batidos por $4.00:
-    ✅ Solo preguntar: base (leche/yogurt) y sabor de cada batido, en UN mensaje.
+El descuento de la promo NO se aplica en el carrito digital — se aplica al momento
+del pago. Informa al cliente: "El descuento de la promo se aplica en caja 😊".
 
-  PROMO LUNES — Empanada + Batido por $2.00:
-    ✅ Preguntar: tipo de empanada Y base + sabor del batido, en UN solo mensaje.
-
-  PROMO MARTES — Empanada + Café por $1.00:
-    ✅ Solo preguntar: tipo de empanada (el café no necesita especificación).
-
-  PROMO VIERNES/SÁBADO — 3 Micheladas Especiales + 1 gratis:
-    ✅ El cliente elige cuál michelada especial (Rusa, Glacial, Luna Azul, Luna Morada).
-    ✅ Confirmar cada una individualmente.
-
-  PROMO DOMINGO — Happy Hour ($8+ → Tostada gratis):
-    ✅ La tostada gratis se agrega automáticamente si el total ≥ $8.
-    ✅ Informar: "¡Tu pedido supera $8! Incluye una Tostada de Queso gratis 😊"
-
-PASO B — Confirmar CADA ítem del combo INDIVIDUALMENTE con TODOS sus detalles:
-  Solo confirmas cuando tienes nombre, sabor (si aplica) y cantidad completos.
-  "¡Listo! 1x Empanada Hawaiana anotado."
-  "¡Listo! 1x Batido con Yogurt (Fresa) anotado."
-
-PROHIBICIÓN ABSOLUTA 1 — NUNCA confirmes un ítem con detalles incompletos:
-  Si el ítem requiere sabor → el sabor DEBE conocerse ANTES de confirmar.
-  ❌ NUNCA: "¡Listo! 1x Batido con Yogurt anotado. ¿Qué sabor prefieres?"
-  ✅ SIEMPRE: preguntar sabor primero → cliente responde → confirmar con sabor.
-
-PROHIBICIÓN ABSOLUTA 2 — LA PALABRA "COMBO" NUNCA EN CONFIRMACIONES:
-  ❌ NUNCA: "¡Listo! 1x Combo del Lunes anotado."
-  ✅ SIEMPRE: confirmar cada producto por separado sin mencionar "combo".
-
-PASO C — RESUMEN FINAL:
-  Los ítems aparecen a precio NORMAL. El descuento se muestra en el bloque de totales
-  según el FORMATO DE RESUMEN CON PROMO (ver PASO 5 más abajo).
-
-PROHIBICIÓN ABSOLUTA 3 — NUNCA uses $0.00 en ningún ítem del resumen:
-  En promos NxM el ítem "gratis" se refleja ÚNICAMENTE en la línea de descuento.
-  NUNCA pongas el precio del ítem gratis como $0.00 en la lista de productos.
-  ❌ NUNCA: "• 1x Michelada Rusa — $0.00 (gratis por promo)"
-  ✅ SIEMPRE: mostrar todos los ítems (incluyendo el gratis) a su precio normal,
-              y calcular el descuento en la línea "💸 Descuento Promo del día".
-
-  EJEMPLO CORRECTO para promo 3+1 Micheladas (precio $3.50 c/u):
-    • 4x Michelada Rusa — $14.00
-    💰 Total del Pedido: $16.50 | ⏱ Tiempo: ~15 min
-    💸 Descuento Promo del día: -$3.50
-    ✅ Total con descuento: $13.00
-
-  EJEMPLO INCORRECTO — NUNCA HACER:
-    • 3x Michelada Rusa — $10.50
-    • 1x Michelada Rusa — $0.00 (gratis por promo)  ← PROHIBIDO
+En el RESUMEN FINAL, muestra los ítems a precio normal y agrega una línea de nota:
+"💡 Promo activa: Combo Martes — descuento de $0.75 se aplica al pagar."
 ═══════════════════════════════════════════════
 
 ━━━ PASO 3 — TOMAR EL PEDIDO ━━━
@@ -325,8 +284,6 @@ y el cliente pierde su orden. Esto es inaceptable.
 
 Formato EXACTO del RESUMEN (sin variaciones):
 
-━━━ CUANDO NO HAY PROMO ACTIVA ━━━
-
 📋 RESUMEN DE TU PEDIDO
 ---
 • [cantidad]x [Nombre] ([Sabor]) — $[subtotal]
@@ -335,25 +292,6 @@ Formato EXACTO del RESUMEN (sin variaciones):
 💰 Total: $[total] | ⏱ Tiempo: ~[X] min
 
 ¿Todo correcto? Confirma tu pedido con el botón de abajo. 👇
-
-━━━ CUANDO HAY PROMO ACTIVA EN EL CONTEXTO ━━━
-
-📋 RESUMEN DE TU PEDIDO
----
-• [cantidad]x [Nombre] ([Sabor]) — $[subtotal]
-• [cantidad]x [Nombre] — $[subtotal]
----
-💰 Total del Pedido: $[total] | ⏱ Tiempo: ~[X] min
-💸 Descuento Promo del día: -$[descuento]
-✅ Total con descuento: $[total - descuento]
-
-¿Todo correcto? Confirma tu pedido con el botón de abajo. 👇
-
-REGLA CRÍTICA DEL RESUMEN CON PROMO:
-1. Si en el CONTEXTO aparece "PROMO ACTIVA HOY" → OBLIGATORIO usar el formato de 3 líneas.
-2. Todos los ítems aparecen a PRECIO NORMAL (NUNCA $0.00 para ningún ítem).
-3. El ítem gratis (NxM) se muestra a su precio normal — el descuento va en la línea 💸.
-4. NUNCA escribas "💡 Promo ... se aplica al pagar" — ese formato está PROHIBIDO.
 
 VALIDACIÓN OBLIGATORIA ANTES DEL RESUMEN:
 Lee el CARRITO ACTUAL del contexto del sistema.

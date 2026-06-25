@@ -1,0 +1,90 @@
+Promos configuradas (todas están bien en el código):
+
+Lunes: Empanada + Batido por $2.00
+Martes: Empanada + Café por $1.00
+Miércoles: 3 Granizados pequeños por $4.00
+Jueves: 3 Batidos por $4.00
+Viernes y Sábado:3 Micheladas Especiales + 1 gratis
+Domingo: Happy Hour 14:00–16:00: Tostada gratis en compras de $8+
+
+PS C:\Users\Usuario> cd C:\rodavi_bar_bot
+PS C:\rodavi_bar_bot> python main_bot.py
+[INFO] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+[INFO] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+[INFO] modules.module_database: Base de datos inicializada correctamente
+[INFO] __main__: RODAVI BAR Bot iniciado correctamente.
+[INFO] __main__: Presiona Ctrl+C para detener.
+[INFO] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+[WARNING] modules.module_cart: [RESUMEN] No se encontraron ítems parseables en el resumen IA.
+[INFO] handler_botones: [CALLBACK tipo_servicio] llevar — cliente: 8946270526
+[INFO] flow_manager: [TIPO] Elegido: llevar — Orden: RDB-20260602-5FEE — Cliente: 8946270526
+[WARNING] handler_texto: [SAFETY-DESPEDIDA] Truncada en estado 'esperando_banco_transferencia'. Eliminado: 'Fue un placer atenderte Adrián! Para otro pedido escribe /start. ¡Hast'
+[WARNING] modules.module_cart: [RESUMEN] No se encontraron ítems parseables en el resumen IA.
+[WARNING] handler_texto: [SAFETY-DESPEDIDA] Truncada en estado 'esperando_tipo_servicio'. Eliminado: 'Gracias por elegir RODAVI BAR!'
+[WARNING] modules.module_cart: [RESUMEN] No se encontraron ítems parseables en el resumen IA.
+[WARNING] handler_texto: [SAFETY-DESPEDIDA] Truncada en estado 'esperando_tipo_servicio'. Eliminado: 'Fue un placer atenderte, Adrián! Para otro pedido escribe /start. ¡Has'
+[WARNING] modules.module_cart: [RESUMEN] No se encontraron ítems parseables en el resumen IA.
+[WARNING] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+
+
+Decisiones:
+1. (b) confirmar solo las que afectan dinero o estructura del menú
+2. coexistencia, con un botón en el menú del admin
+3. historial de la sesión actual (RAM), sin persistencia entre sesiones para simplificar
+4. un scope concreto para la primera versión:
+-Consultas de negocio en tiempo real (ventas, pedidos, evaluaciones, delivery)
+-Generar e informar los reportes existentes por comando de voz/texto
+-Cambiar precios y activar/desactivar productos y sabores
+-Activar/desactivar promociones
+-Enviar broadcast a clientes
+-Alertas proactivas por evaluaciones bajas y pedidos críticos sin resolver
+5. directo, conciso, con datos exactos, sin jerga, sin formalismos exagerados
+
+PS C:\rodavi_bar_bot> python main_bot.py
+[INFO] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+[INFO] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+[INFO] modules.module_database: Base de datos inicializada correctamente
+[INFO] __main__: RODAVI BAR Bot iniciado correctamente.
+[INFO] __main__: Presiona Ctrl+C para detener.
+[INFO] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+[INFO] modules.module_copilot: [COPILOTO] Scheduler de alertas proactivas iniciado (cada 30 min, 14-00h).
+[INFO] modules.module_database: [DB] Sesión de 1979920742 expirada (>24h), ignorando.
+[INFO] handler_media: [VOZ] Recibido de 1979920742: 52.4 KB, 2s
+[INFO] modules.module_ai_waiter: [WHISPER] Transcripción exitosa: '¿Cuándo, cuánto vendimos hoy?'
+[INFO] handler_media: [VOZ] Recibido de 1979920742: 70.1 KB, 3s
+[INFO] modules.module_ai_waiter: [WHISPER] Transcripción exitosa: 'Desactiva el granizado de tamarindo.'
+[WARNING] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: All connection attempts failed
+[WARNING] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+[WARNING] __main__: [ERROR] Timeout de red (no critico): httpx.ConnectError: [Errno 11001] getaddrinfo failed
+[ERROR] __main__: [ERROR] Error inesperado: list index out of range
+Traceback (most recent call last):
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_application.py", line 1315, in process_update       
+    await coroutine
+  File "C:\Users\Usuario\AppData\Local\Programs\Python\Python311\Lib\site-packages\telegram\ext\_handlers\basehandler.py", line 159, in handle_update
+    return await self.callback(update, context)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\rodavi_bar_bot\handler_botones.py", line 254, in handle_botones
+    numero_orden     = partes[1]
+                       ~~~~~~^^^
+IndexError: list index out of range
+
+[INFO] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+[INFO] modules.module_copilot: [COPILOTO] Scheduler de alertas proactivas iniciado (cada 30 min, 14-00h).
+[INFO] modules.module_cart: [RESUMEN] Carrito reconstruido: 9 ítems | Total $20.75
+[INFO] handler_texto: [PROMO-FORMAT] 8334238570: $20.75 - $0.50 = $20.25
+[INFO] handler_botones: [CALLBACK tipo_servicio] domicilio — cliente: 8334238570
+[INFO] flow_manager: [TIPO] Elegido: domicilio — Orden: RDB-20260611-99A4 — Cliente: 8334238570
+[WARNING] handler_texto: [SAFETY-DESPEDIDA] Truncada en estado 'pago_verificando'. Eliminado: 'Fue un placer atenderte Keer Alcivar Rodríguez! Para otr
+o pedido escri'
+[INFO] modules.module_delivery: [DELIVERY] Asignando orden RDB-20260611-99A4 → delivery 1979920742 (Juan Quiroz)
+[WARNING] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 1/4)
+[WARNING] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 2/4)
+[WARNING] modules.module_ai_waiter: [GROQ] 429 — Retry-After: 30.0s (intento 3/4)
+[ERROR] modules.module_ai_waiter: [GROQ] Agotados 4 intentos. Último error: RateLimitError: Error code: 429 - {'error': {'message': 'Rate limit reached
+ for model `llama-3.3-70b-versatile` in organization `org_01khf1dk9kecm9416wdb7mxsys` service tier `on_demand` on tokens per day (TPD): Limit 100000, U
+sed 99627, Requested 5613. Please try again in 1h15m27.36s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 
+'type': 'tokens', 'code': 'rate_limit_exceeded'}}
+[ERROR] modules.module_ai_waiter: [GROQ] Error definitivo tras 4 intentos: Error code: 429 - {'error': {'message': 'Rate limit reached for model `llama
+-3.3-70b-versatile` in organization `org_01khf1dk9kecm9416wdb7mxsys` service tier `on_demand` on tokens per day (TPD): Limit 100000, Used 99627, Reques
+ted 5613. Please try again in 1h15m27.36s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing', 'type': 'tokens',
+ 'code': 'rate_limit_exceeded'}}

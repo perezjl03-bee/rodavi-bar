@@ -346,3 +346,58 @@ def msg_spam_bloqueado(segundos: int) -> str:
     """Mensaje estándar cuando un usuario es bloqueado por spam."""
     return (f"Estás enviando mensajes muy rápido. "
             f"Por favor espera {segundos} segundos antes de continuar.")
+
+
+# ─────────────────────────────────────────────
+# VALIDACIÓN DE CÉDULA ECUATORIANA
+# ─────────────────────────────────────────────
+
+def validar_cedula_ecuatoriana(cedula: str) -> bool:
+    """
+    Valida una cédula de identidad ecuatoriana con el algoritmo oficial (módulo 10).
+
+    Reglas del Registro Civil:
+      1. Exactamente 10 dígitos numéricos.
+      2. Dígitos 1-2: código de provincia (01–24) o 30 (extranjero).
+      3. Dígito 3: 0-5 → persona natural | 6 → entidad pública | 9 → persona jurídica.
+         (Los tres tipos son aceptados por el bot para facturación.)
+      4. Dígito 10: verificador.
+         Algoritmo módulo 10:
+           - Multiplicar dígitos 1-9 por [2,1,2,1,2,1,2,1,2]
+           - Si producto >= 10 → restar 9
+           - Sumar todos los resultados
+           - Verificador = (10 - suma % 10) % 10
+
+    Uso en flujo domicilio:
+        from modules.module_security import validar_cedula_ecuatoriana
+        if not validar_cedula_ecuatoriana(cedula):
+            await msg.reply_text(MSG_CEDULA_INVALIDA, parse_mode='Markdown')
+            return
+
+    Retorna True si la cédula es válida, False en cualquier otro caso.
+    """
+    if not cedula or not isinstance(cedula, str):
+        return False
+    cedula = cedula.strip()
+    if not cedula.isdigit() or len(cedula) != 10:
+        return False
+
+    provincia = int(cedula[:2])
+    if not (1 <= provincia <= 24 or provincia == 30):
+        return False
+
+    tercer = int(cedula[2])
+    # Acepta: natural (0-5), pública (6), jurídica (9)
+    if tercer >= 6 and tercer not in (6, 9):
+        return False
+
+    coeficientes = [2, 1, 2, 1, 2, 1, 2, 1, 2]
+    suma = 0
+    for i, coef in enumerate(coeficientes):
+        val = int(cedula[i]) * coef
+        if val >= 10:
+            val -= 9
+        suma += val
+
+    verificador = (10 - (suma % 10)) % 10
+    return verificador == int(cedula[9])

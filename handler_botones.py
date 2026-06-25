@@ -19,7 +19,7 @@ from config import ADMIN_CHAT_ID, PAGO_ESPERA_INICIAL
 from modules.module_users import get_or_create_user, update_user_field
 from modules.module_payments import (registrar_pago, confirmar_pago,
                                       rechazar_pago)
-from modules.module_orders import generar_numero_orden
+from modules.module_orders import generar_numero_orden, actualizar_estado_pedido
 from modules.module_cart import (get_total, get_resumen_carrito,
                                   limpiar_carrito)
 from modules.module_security import (puede_confirmar_pago, puede_despachar,
@@ -36,7 +36,8 @@ from modules.module_delivery import (
 from flow_manager import (
     historiales, estados, pedidos_tmp,
     _restaurar_pedido_tmp, _guardar_sesion_bd,
-    teclado_confirmar_pago, teclado_tipo_servicio, teclado_confirmar_facturacion,
+    teclado_confirmar_pago, teclado_tipo_servicio, teclado_zonas_delivery,
+    teclado_confirmar_facturacion,
     recordatorio_comprobante, enviar_orden_admin_despacho,
     solicitar_datos_domicilio, _procesar_tipo_servicio,
     enviar_pregunta_evaluacion,
@@ -45,6 +46,93 @@ from flow_manager import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+async def _handle_zona_delivery(query, context,
+                                telegram_id: str, zona: str) -> None:
+    """
+    Verifica si hay servicio de delivery en la zona y hora actual.
+
+    Horarios de cobertura:
+        tosagua                           → 14:00 – 22:00
+        la_estancilla / bachillero / otros → 14:00 – 19:00
+
+    Si hay servicio → continúa al flujo de pago (esperando_banco_transferencia).
+    Si no hay servicio → informa al cliente con el horario correcto y ofrece
+    las alternativas de "En el bar" o "Para llevar".
+    """
+    from datetime import datetime
+    from modules.module_payments import get_opciones_pago_texto
+
+    NOMBRES_ZONA = {
+        "la_estancilla": "La Estancilla",
+        "bachillero":    "Bachillero",
+        "tosagua":       "Tosagua",
+        "otros":         "tu sector",
+    }
+    nombre_zona = NOMBRES_ZONA.get(zona, zona)
+
+    ahora   = datetime.now()
+    minutos = ahora.hour * 60 + ahora.minute
+    inicio  = 14 * 60   # 14:00 en todos los casos
+
+    if zona == "tosagua":
+        fin         = 22 * 60   # 22:00
+        horario_txt = "2:00 PM – 10:00 PM"
+    else:
+        fin         = 19 * 60   # 19:00
+        horario_txt = "2:00 PM – 7:00 PM"
+
+    # Guardar zona elegida para posible uso posterior
+    pedidos_tmp.setdefault(telegram_id, {})["zona_delivery"] = zona
+
+    # Confirmar la selección en el mensaje de la pregunta
+    try:
+        label = nombre_zona if zona != "otros" else "Otros"
+        await query.edit_message_text(
+            text=(query.message.text or "").split("\n\n_")[0]
+                 + f"\n\n📍 Zona elegida: *{label}*",
+            parse_mode="Markdown"
+        )
+    except Exception:
+        pass
+
+    if inicio <= minutos < fin:
+        # ── Dentro del horario → continuar al flujo de pago ─────────────
+        estados[telegram_id] = "esperando_banco_transferencia"
+        await context.bot.send_message(
+            chat_id=int(telegram_id),
+            text=get_opciones_pago_texto("domicilio")
+        )
+        log_accion(telegram_id, "zona_delivery_ok",
+                   {"zona": zona, "hora": ahora.strftime("%H:%M")})
+    else:
+        # ── Fuera del horario → informar y ofrecer alternativas ──────────
+        await context.bot.send_message(
+            chat_id=int(telegram_id),
+            text=(
+                f"😔 Lo sentimos, nuestros repartidores no están disponibles "
+                f"a esta hora en *{nombre_zona}*.\n\n"
+                f"⏰ El horario de delivery para este sector es:\n"
+                f"*{horario_txt}*\n\n"
+                f"¡Te esperamos en ese horario! 😊\n\n"
+                f"Si lo prefieres, puedes pasar a retirar tu pedido en el bar "
+                f"o pedirlo para llevar."
+            ),
+            parse_mode="Markdown",
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton("🍺 En el bar",
+                                      callback_data="tipo_servicio|bar")],
+                [InlineKeyboardButton("🥡 Para llevar",
+                                      callback_data="tipo_servicio|llevar")],
+            ])
+        )
+        estados[telegram_id] = "esperando_tipo_servicio"
+        log_accion(telegram_id, "zona_delivery_fuera_horario",
+                   {"zona": zona, "hora": ahora.strftime("%H:%M"),
+                    "horario": horario_txt})
+
+    _guardar_sesion_bd(telegram_id)
 
 
 async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -59,9 +147,26 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await handle_admin_callback(update, context)
         return
 
+    # ── Marketing (callbacks mkt_) — generados por module_marketing.py ───
+    if query.data.startswith("mkt_"):
+        await handle_admin_callback(update, context)
+        return
+
+    # ── Copiloto (callbacks cop_) — generados por module_copilot.py ──────
+    if query.data.startswith("cop_"):
+        await handle_admin_callback(update, context)
+        return
+
     # ── Reportes ──────────────────────────────────────────────────────────
     if query.data.startswith("rpt_"):
         await handle_reportes_callback(update, context)
+        return
+
+    # ── Zona de delivery (verificación de cobertura y horario) ───────────
+    if query.data.startswith("zona_delivery|"):
+        zona        = query.data.split("|")[1]
+        telegram_id = str(query.from_user.id)
+        await _handle_zona_delivery(query, context, telegram_id, zona)
         return
 
     # ── FACTURACIÓN: confirmar o editar datos paso a paso ─────────────────
@@ -228,6 +333,10 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 chat_id=int(telegram_id),
                 text=("Perfecto! Escanea el código QR del letrero en el mostrador "
                       "y envíame la foto del comprobante cuando hayas pagado. 📱")
+            )
+            await context.bot.send_message(
+                chat_id=int(telegram_id),
+                text="En cuanto confirme tu pago, ¡empezamos a preparar tu pedido! 😊"
             )
             context.job_queue.run_once(
                 recordatorio_comprobante, when=PAGO_ESPERA_INICIAL,
@@ -398,13 +507,18 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
             _restaurar_pedido_tmp(telegram_cliente, numero_orden)
             pedidos_tmp.get(telegram_cliente, {})["estado"] = "despachado"
             tipo         = pedidos_tmp.get(telegram_cliente, {}).get("tipo", "bar")
-            # get_or_create_user ya está importado al nivel del módulo — sin UnboundLocalError
             cliente_data = get_or_create_user(telegram_cliente, "")
             nombre       = cliente_data.get("nombre", "")
 
+            # ── Persistir estado en BD ────────────────────────────────────────
+            # Bar/llevar: el cliente retira en el local = entregado de inmediato.
+            # Domicilio: pasa a 'despachado'; cambia a 'entregado' cuando el
+            # cliente confirma recepción en handle_callback_cliente_recibio().
             if tipo == "domicilio":
+                actualizar_estado_pedido(numero_orden, "despachado")
                 await notificar_delivery_pedido_listo(context, numero_orden, telegram_cliente)
             else:
+                actualizar_estado_pedido(numero_orden, "entregado")
                 limpiar_carrito(telegram_cliente)
                 msg_final = "Tu pedido esta listo! Pasa a la barra a retirarlo."
                 if nombre:

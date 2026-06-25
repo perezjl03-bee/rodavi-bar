@@ -208,6 +208,11 @@ def init_database():
     except Exception as _mkt_err:
         logger.warning(f"[DB] Módulo de marketing no inicializado: {_mkt_err}")
 
+    # Sincronizar tabla usuarios ↔ repartidores para mantener consistencia de roles delivery.
+    # Resuelve el caso donde el admin registró un delivery desde el panel Usuarios (sin
+    # crear registro en repartidores) o desde Delivery (sin crear registro en usuarios).
+    _sincronizar_roles_delivery()
+
     logger.info('Base de datos inicializada correctamente')
 
 
@@ -223,12 +228,59 @@ def _migrar_columnas(conn):
         # sesiones_activas: columna actualizado agregada después de la primera versión.
         # Necesaria para expirar sesiones antiguas en get_sesion().
         "ALTER TABLE sesiones_activas ADD COLUMN actualizado TEXT DEFAULT CURRENT_TIMESTAMP",
+        # Ubicación en tiempo real del repartidor durante la entrega.
+        # Se actualiza cada vez que el delivery comparte/actualiza su live location.
+        # Permite al cliente ver la posición del delivery con /estado.
+        "ALTER TABLE entregas ADD COLUMN delivery_lat_actual REAL",
+        "ALTER TABLE entregas ADD COLUMN delivery_lon_actual REAL",
+        "ALTER TABLE entregas ADD COLUMN delivery_ubicacion_ts TEXT",
+        # username de Telegram (@handle) del cliente.
+        # Permite al admin contactarlo directamente sin consumir tokens del bot.
+        # Es NULL si el cliente no tiene @username configurado en su cuenta de Telegram.
+        "ALTER TABLE usuarios ADD COLUMN username TEXT",
     ]
     for sql in migraciones:
         try:
             conn.execute(sql)
         except Exception:
             pass
+
+    # ── Índices de rendimiento ────────────────────────────────────────────
+    # Se crean con IF NOT EXISTS → idempotentes, seguros en cada reinicio.
+    # Impacto por tabla:
+    #   rate_limit        → lookup en CADA mensaje entrante (columna más crítica)
+    #   pedidos           → reportes usan BETWEEN sobre fecha_creacion; filtros
+    #                       de estado y consultas por cliente son constantes
+    #   conversaciones    → auditoría y restauración de historial por cliente
+    #   auditoria         → panel de sistema filtra por telegram_id y por accion
+    #   evaluaciones      → lookup post-pedido por numero_orden
+    #   sabores_config    → consultado en cada generación de menú para la IA
+    indices = [
+        # Anti-spam: se ejecuta en cada mensaje — índice más crítico del sistema
+        "CREATE INDEX IF NOT EXISTS idx_rate_limit_tid ON rate_limit (telegram_id)",
+
+        # Pedidos: tres patrones de acceso distintos → tres índices
+        "CREATE INDEX IF NOT EXISTS idx_pedidos_cliente   ON pedidos (telegram_cliente)",
+        "CREATE INDEX IF NOT EXISTS idx_pedidos_fecha      ON pedidos (fecha_creacion)",
+        "CREATE INDEX IF NOT EXISTS idx_pedidos_estado     ON pedidos (estado)",
+
+        # Auditoría y conversaciones: filtradas por telegram_id en el panel admin
+        "CREATE INDEX IF NOT EXISTS idx_conversaciones_tid ON conversaciones (telegram_id)",
+        "CREATE INDEX IF NOT EXISTS idx_auditoria_tid      ON auditoria (telegram_id)",
+        "CREATE INDEX IF NOT EXISTS idx_auditoria_accion   ON auditoria (accion)",
+
+        # Evaluaciones: lookup inmediato al confirmar entrega
+        "CREATE INDEX IF NOT EXISTS idx_evaluaciones_orden ON evaluaciones (numero_orden)",
+
+        # Sabores: consultado en cada generación de menú para la IA
+        "CREATE INDEX IF NOT EXISTS idx_sabores_cat_activo ON sabores_config (categoria, activo)",
+    ]
+    for sql in indices:
+        try:
+            conn.execute(sql)
+        except Exception as e:
+            logger.warning(f"[DB] No se pudo crear índice: {e}")
+
     # Asignar grupo a productos existentes que aún no lo tengan.
     # Esto cubre la transición: BDs que se crearon antes de este campo.
     _backfill_grupos(conn)
@@ -696,6 +748,77 @@ def registrar_repartidor(telegram_id, nombre, vehiculo=None, placa=None):
     conn.close()
     return True
 
+
+def _sincronizar_roles_delivery() -> None:
+    """
+    Sincronización automática bidireccional usuarios ↔ repartidores.
+
+    Se ejecuta en cada inicio del bot para garantizar consistencia entre las
+    dos tablas que gestionan el rol delivery. El problema surge porque el
+    panel admin tiene dos caminos de registro:
+        - Usuarios → Ingresar usuario  → escribe en 'usuarios'
+        - Delivery → Registrar         → escribe en 'repartidores'
+    Sin sincronización, un delivery registrado por un camino no aparece en el otro.
+
+    DIRECCIÓN 1: usuarios(rol='delivery') sin registro en repartidores
+        → se crea en repartidores con disponible=1
+        → el admin puede completar vehículo/placa desde el panel Delivery
+
+    DIRECCIÓN 2: repartidores sin usuario en usuarios
+        → se crea en usuarios con rol='delivery'
+        → necesario para que el bot gestione correctamente sus mensajes de texto
+    """
+    conn = get_connection()
+    c    = conn.cursor()
+    sincronizados = 0
+
+    # Dirección 1: delivery en usuarios pero no en repartidores
+    c.execute("""
+        SELECT u.telegram_id, u.nombre
+        FROM usuarios u
+        LEFT JOIN repartidores r ON u.telegram_id = r.telegram_id
+        WHERE u.rol = 'delivery' AND u.activo = 1 AND r.telegram_id IS NULL
+    """)
+    for row in c.fetchall():
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO repartidores (telegram_id, nombre, disponible) "
+                "VALUES (?, ?, 1)",
+                (row["telegram_id"], row["nombre"] or "Repartidor")
+            )
+            sincronizados += 1
+            logger.info(
+                f"[DB] Sync delivery→repartidores: {row['telegram_id']} ({row['nombre']})"
+            )
+        except Exception as e:
+            logger.warning(f"[DB] No se pudo sincronizar {row['telegram_id']}: {e}")
+
+    # Dirección 2: repartidores sin usuario en usuarios
+    c.execute("""
+        SELECT r.telegram_id, r.nombre
+        FROM repartidores r
+        LEFT JOIN usuarios u ON r.telegram_id = u.telegram_id
+        WHERE u.telegram_id IS NULL
+    """)
+    for row in c.fetchall():
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO usuarios (telegram_id, nombre, rol) "
+                "VALUES (?, ?, 'delivery')",
+                (row["telegram_id"], row["nombre"] or "Repartidor")
+            )
+            sincronizados += 1
+            logger.info(
+                f"[DB] Sync repartidores→usuarios: {row['telegram_id']} ({row['nombre']})"
+            )
+        except Exception as e:
+            logger.warning(f"[DB] No se pudo crear usuario para {row['telegram_id']}: {e}")
+
+    if sincronizados > 0:
+        conn.commit()
+        logger.info(f"[DB] Sincronización delivery completada: {sincronizados} registro(s).")
+    conn.close()
+
 def get_repartidor(telegram_id):
     conn = get_connection()
     c = conn.cursor()
@@ -803,6 +926,44 @@ def crear_o_actualizar_entrega(numero_orden: str, telegram_delivery: str,
         return True
     except Exception as e:
         logger.error(f"[DB] Error en crear_o_actualizar_entrega: {e}")
+        return False
+    finally:
+        conn.close()
+
+
+def actualizar_ubicacion_delivery(numero_orden: str, lat: float, lon: float) -> bool:
+    """
+    Actualiza la posición actual del repartidor durante una entrega activa.
+
+    Llamada desde handler_media.py cada vez que el delivery comparte o actualiza
+    su ubicación en tiempo real (live location de Telegram).
+    Los datos se leen en /estado para mostrar el enlace de Google Maps actualizado.
+
+    Solo actualiza si la entrega está en estado activo (no 'entregado' ni 'cancelado').
+    Retorna True si se actualizó algún registro, False en caso contrario.
+    """
+    from datetime import datetime
+    conn = get_connection()
+    try:
+        conn.execute(
+            """UPDATE entregas
+               SET delivery_lat_actual = ?,
+                   delivery_lon_actual = ?,
+                   delivery_ubicacion_ts = ?
+               WHERE numero_orden = ?
+                 AND estado NOT IN ('entregado', 'cancelado')""",
+            (lat, lon, datetime.now().isoformat(), numero_orden)
+        )
+        conn.commit()
+        cambios = conn.total_changes
+        if cambios > 0:
+            logger.debug(
+                f"[DB] Ubicación delivery actualizada → orden={numero_orden} "
+                f"lat={lat:.6f} lon={lon:.6f}"
+            )
+        return cambios > 0
+    except Exception as e:
+        logger.error(f"[DB] Error actualizando ubicación delivery: {e}")
         return False
     finally:
         conn.close()

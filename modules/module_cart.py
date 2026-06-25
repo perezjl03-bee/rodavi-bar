@@ -339,6 +339,33 @@ def parsear_confirmaciones_ia(respuesta: str) -> list:
             logger.warning(f"[SYNC-IA] Ignorando confirmación de combo: {nombre_ia!r}")
             continue
 
+        # ── Safety net: sabores compuestos ────────────────────────────────────
+        # La IA a veces confirma "3x Granizado Pequeño (Maracuyá, Fresa, Mora)"
+        # cuando debería confirmar 3 ítems separados.
+        # Si cantidad == número de sabores en la lista → expandir en N ítems.
+        _m_multi = re.match(r'^(.+?)\s*\(([^)]+)\)\s*$', nombre_ia)
+        if _m_multi:
+            _base_prod = _m_multi.group(1).strip()
+            _sabs_raw  = re.split(r'[,]+', _m_multi.group(2))
+            # Dividir también por " y " dentro de cada fragmento
+            _sabs_clean = []
+            for _s in _sabs_raw:
+                for _s2 in re.split(r'\s+y\s+', _s.strip()):
+                    if _s2.strip():
+                        _sabs_clean.append(_s2.strip())
+            if len(_sabs_clean) > 1 and cantidad == len(_sabs_clean):
+                # Expandir en N confirmaciones separadas (una por sabor)
+                for _sab in _sabs_clean:
+                    _ck = (normalizar(_base_prod + "_" + _sab), 1)
+                    if _ck not in vistos:
+                        vistos.add(_ck)
+                        resultado.append({"nombre_ia": f"{_base_prod} ({_sab})", "cantidad": 1})
+                logger.info(
+                    f"[SYNC-IA] Expandidos {cantidad}x sabores compuestos de "
+                    f"'{_base_prod}': {_sabs_clean}"
+                )
+                continue  # No agregar el ítem compuesto original
+
         clave = (normalizar(nombre_ia), cantidad)
         if clave not in vistos:
             vistos.add(clave)
@@ -517,12 +544,17 @@ def parsear_resumen_y_construir_carrito(telegram_id: str, resumen_texto: str) ->
 
     Retorna True si se parsearon ítems, False si no se encontró nada válido.
     """
-    # Patrón flexible: viñeta opcional + cantidad + nombre + precio
+    # Patrón más flexible: acepta variaciones de formato que diferentes modelos generan:
+    # • 1x Producto — $3.00  (formato esperado, llama-3.3-70b-versatile)
+    # • 1 x Producto — $3.00 (espacio entre número y x)
+    # • 1x Producto: $3.00   (dos puntos como separador)
+    # • 1x Producto – $3.00  (guión medio/en-dash)
+    # * 1x Producto — $3.00  (asterisco como viñeta)
     patron = re.compile(
-        r'[•\-\*]?\s*(\d+)[xX]\s+(.+?)\s*[—\-]{1,3}\s*\$[\d.]+',
+        r'[•\-\*►]?\s*(\d+)\s*[xX×]\s+(.+?)\s*(?:[—–\-]{1,2}|[:→|])\s*\$\s*[\d.,]+',
         re.MULTILINE
     )
-
+    
     items_encontrados = []
     for m in patron.finditer(resumen_texto):
         cantidad  = int(m.group(1))
@@ -554,6 +586,32 @@ def parsear_resumen_y_construir_carrito(telegram_id: str, resumen_texto: str) ->
                 if re.search(r"\b" + re.escape(normalizar(s)) + r"\b", nombre_norm_full):
                     sabor_final = s.capitalize()
                     break
+
+        # ── Safety net: sabores compuestos en el resumen ──────────────────────
+        # La IA a veces escribe "3x Granizado Pequeño (Maracuyá, Fresa, Mora) — $4.50"
+        # cuando deberían ser 3 ítems separados.
+        # Si cantidad == número de sabores en la lista → expandir en N ítems individuales.
+        if sabor_final and re.search(r',', sabor_final):
+            _sabs_split = re.split(r'[,]+', sabor_final)
+            _sabs_exp   = []
+            for _s in _sabs_split:
+                for _s2 in re.split(r'\s+y\s+', _s.strip()):
+                    if _s2.strip():
+                        _sabs_exp.append(_s2.strip())
+            if len(_sabs_exp) > 1 and cantidad == len(_sabs_exp):
+                for _sab_e in _sabs_exp:
+                    items_encontrados.append({
+                        "nombre":    nombre_limpio.strip().title(),
+                        "precio":    producto_match["precio"],
+                        "cantidad":  1,
+                        "categoria": producto_match["categoria"],
+                        "sabor":     _sab_e.capitalize(),
+                    })
+                logger.info(
+                    f"[RESUMEN] Expandidos {cantidad}x sabores compuestos de "
+                    f"'{nombre_limpio}': {_sabs_exp}"
+                )
+                continue  # Skip el append normal abajo
 
         items_encontrados.append({
             "nombre":    nombre_limpio.strip().title(),
