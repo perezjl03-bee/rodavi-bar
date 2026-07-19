@@ -20,6 +20,38 @@
 #
 # ACCESO A BD: exclusivamente a través de module_database.py
 # No se realiza ningún acceso directo a SQLite desde este módulo.
+#
+# ── CORRECCIÓN BUG CRÍTICO (2026-07-09) ─────────────────────────────────────
+# SÍNTOMA REPORTADO: el bot se "cuelga" para el cliente justo después del
+# mensaje "¡Perfecto! Coordinando tu delivery ahora..." — el cliente nunca
+# recibe más respuesta, y en los logs aparece:
+#   [ERROR] Timeout de red (no critico): Chat not found
+#
+# CAUSA RAÍZ: asignar_delivery() (y recordatorio_aceptacion_delivery())
+# llamaban a context.bot.send_message(chat_id=int(delivery_id), ...) SIN
+# try/except. Si ese repartidor tiene un telegram_id que no corresponde a
+# un chat real de Telegram (ej: dato de prueba, delivery que nunca inició
+# el bot, delivery que lo bloqueó), Telegram devuelve un error ("Chat not
+# found") que se propagaba sin capturar. Esa excepción interrumpía el
+# procesamiento del update del CLIENTE (la ubicación GPS que acababa de
+# enviar), así que ninguna línea posterior de la función se ejecutaba:
+# ni el job de recordatorio, ni ningún aviso adicional. El error terminaba
+# en el error_handler global de main_bot.py, que solo lo loggea — el
+# cliente se queda sin ninguna respuesta más.
+#
+# CORRECCIÓN GENERAL: todo envío a un repartidor ahora está envuelto en
+# try/except con fallback:
+#   - asignar_delivery(): en vez de notificar solo al repartidor de menor
+#     carga, RECORRE la lista de repartidores disponibles e intenta
+#     notificar a cada uno hasta lograr un envío exitoso. Si ninguno es
+#     alcanzable, cae en el mismo flujo de "sin repartidores disponibles"
+#     que ya existía (avisa al admin y al cliente, sin dejarlo colgado).
+#   - recordatorio_aceptacion_delivery(): mismo patrón de intento con
+#     fallback al reenviar a otro repartidor o reintentar con el mismo.
+#   - notificar_delivery_pedido_listo(): el aviso de "pedido listo para
+#     recoger" al delivery también se envuelve en try/except — si falla,
+#     se escala al admin en vez de interrumpir el flujo de despacho.
+# ─────────────────────────────────────────────────────────────────────────
 
 import logging
 logger = logging.getLogger(__name__)
@@ -101,6 +133,81 @@ def teclado_cliente_recibio(numero_orden: str, telegram_cliente: str) -> InlineK
 
 
 # ─────────────────────────────────────────────
+# HELPER — notificación segura a un repartidor
+# ─────────────────────────────────────────────
+
+async def _notificar_repartidor_seguro(context, delivery_id: str, texto: str,
+                                        reply_markup=None) -> bool:
+    """
+    Intenta enviar un mensaje a un repartidor. Devuelve True si tuvo éxito,
+    False si falló (chat inexistente, bot bloqueado, ID inválido, etc.).
+
+    NUNCA propaga la excepción — quien la propague interrumpe el
+    procesamiento del update en curso (ver comentario de corrección al
+    inicio del archivo). Cualquier envío a un repartidor debe pasar por
+    este helper en vez de llamar a context.bot.send_message() directo.
+    """
+    try:
+        await context.bot.send_message(
+            chat_id=int(delivery_id),
+            text=texto,
+            reply_markup=reply_markup
+        )
+        return True
+    except Exception as e:
+        logger.warning(
+            f"[DELIVERY] No se pudo notificar al repartidor {delivery_id}: {e}"
+        )
+        return False
+
+
+async def _escalar_sin_delivery_disponible(context, telegram_cliente: str,
+                                            numero_orden: str, direccion: str,
+                                            maps_link: str, resumen_pedido: str,
+                                            motivo: str) -> None:
+    """
+    Flujo común cuando no fue posible notificar a NINGÚN repartidor
+    (ya sea porque no hay ninguno registrado como disponible, o porque
+    todos los intentos de notificación fallaron).
+    Avisa al admin para coordinar manualmente y evita dejar al cliente
+    sin respuesta.
+    """
+    logger.warning(f"[DELIVERY] {motivo} — orden {numero_orden}")
+    try:
+        await context.bot.send_message(
+            chat_id=ADMIN_CHAT_ID,
+            text=(
+                f"⚠️ SIN DELIVERY DISPONIBLE\n"
+                f"━━━━━━━━━━━━━━━━━━━━━\n"
+                f"🔖 Orden: {numero_orden}\n"
+                f"👤 Cliente ID: {telegram_cliente}\n"
+                f"📍 Dirección: {direccion}\n"
+                f"🗺️ Maps: {maps_link}\n\n"
+                f"{resumen_pedido}\n\n"
+                f"{motivo}. "
+                f"Por favor coordina la entrega manualmente."
+            )
+        )
+    except Exception as e:
+        logger.error(f"[DELIVERY] No se pudo notificar al admin (sin delivery): {e}")
+
+    try:
+        await context.bot.send_message(
+            chat_id=int(telegram_cliente),
+            text=(
+                "Estamos coordinando tu delivery. "
+                "En breve el administrador te confirmará los datos del repartidor. "
+                "Gracias por tu paciencia!"
+            )
+        )
+    except Exception as e:
+        logger.error(f"[DELIVERY] No se pudo avisar al cliente {telegram_cliente}: {e}")
+
+    log_accion(telegram_cliente, "delivery_sin_repartidor",
+               {"numero_orden": numero_orden, "motivo": motivo})
+
+
+# ─────────────────────────────────────────────
 # 1. ASIGNAR DELIVERY — punto de entrada principal
 # ─────────────────────────────────────────────
 
@@ -115,7 +222,13 @@ async def asignar_delivery(context,
                             pedidos_tmp: dict) -> None:
     """
     Busca el delivery disponible con menos carga y le notifica la orden.
-    Si no hay delivery disponible, escala al admin.
+
+    CORRECCIÓN: ya no asume que el primer repartidor de la lista (menor
+    carga) es alcanzable. Recorre TODOS los repartidores disponibles, en
+    orden de menor carga, e intenta notificar a cada uno hasta lograr un
+    envío exitoso. Si ninguno responde (chat inexistente, bot bloqueado,
+    ID de prueba, etc.), escala al admin en vez de dejar al cliente sin
+    respuesta.
 
     Llamado desde handle_ubicacion() en main_bot.py después de recibir
     la ubicación del cliente (el pago ya fue confirmado antes).
@@ -130,55 +243,51 @@ async def asignar_delivery(context,
     repartidores = get_repartidores_disponibles()
 
     if not repartidores:
-        logger.warning(f"[DELIVERY] Sin repartidores disponibles para orden {numero_orden}")
-        await context.bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
-            text=(
-                f"⚠️ SIN DELIVERY DISPONIBLE\n"
-                f"━━━━━━━━━━━━━━━━━━━━━\n"
-                f"🔖 Orden: {numero_orden}\n"
-                f"👤 Cliente ID: {telegram_cliente}\n"
-                f"📍 Dirección: {direccion}\n"
-                f"🗺️ Maps: {maps_link}\n\n"
-                f"{resumen_pedido}\n\n"
-                f"No hay repartidores disponibles registrados. "
-                f"Por favor coordina la entrega manualmente."
-            )
+        await _escalar_sin_delivery_disponible(
+            context, telegram_cliente, numero_orden, direccion, maps_link,
+            resumen_pedido,
+            "No hay repartidores disponibles registrados"
         )
-        await context.bot.send_message(
-            chat_id=int(telegram_cliente),
-            text=(
-                "Estamos coordinando tu delivery. "
-                "En breve el administrador te confirmará los datos del repartidor. "
-                "Gracias por tu paciencia!"
-            )
-        )
-        log_accion(telegram_cliente, "delivery_sin_repartidor",
-                   {"numero_orden": numero_orden})
         return
 
-    delivery    = repartidores[0]  # el de menor carga
-    delivery_id = delivery["telegram_id"]
-    nombre_del  = delivery.get("nombre", "Repartidor")
+    texto_notif = (
+        f"🛵 NUEVA ENTREGA DISPONIBLE\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔖 Orden: {numero_orden}\n"
+        f"📍 Dirección: {direccion}\n"
+        f"🗺️ Maps: {maps_link}\n\n"
+        f"{resumen_pedido}\n\n"
+        f"Acepta para continuar. Si no respondes en 5 minutos "
+        f"se asignará a otro repartidor."
+    )
+
+    delivery_id = None
+    nombre_del  = None
+
+    for candidato in repartidores:
+        candidato_id     = candidato["telegram_id"]
+        candidato_nombre = candidato.get("nombre", "Repartidor")
+        ok = await _notificar_repartidor_seguro(
+            context, candidato_id, texto_notif,
+            reply_markup=teclado_delivery_acepto(numero_orden, telegram_cliente)
+        )
+        if ok:
+            delivery_id = candidato_id
+            nombre_del  = candidato_nombre
+            break
+
+    if not delivery_id:
+        await _escalar_sin_delivery_disponible(
+            context, telegram_cliente, numero_orden, direccion, maps_link,
+            resumen_pedido,
+            "Ningún repartidor registrado pudo ser notificado "
+            "(verifica que hayan iniciado el bot con /start)"
+        )
+        return
 
     logger.info(f"[DELIVERY] Asignando orden {numero_orden} → delivery {delivery_id} ({nombre_del})")
 
     pedidos_tmp.setdefault(telegram_cliente, {})["delivery_id_pendiente"] = delivery_id
-
-    await context.bot.send_message(
-        chat_id=int(delivery_id),
-        text=(
-            f"🛵 NUEVA ENTREGA DISPONIBLE\n"
-            f"━━━━━━━━━━━━━━━━━━━━━\n"
-            f"🔖 Orden: {numero_orden}\n"
-            f"📍 Dirección: {direccion}\n"
-            f"🗺️ Maps: {maps_link}\n\n"
-            f"{resumen_pedido}\n\n"
-            f"Acepta para continuar. Si no respondes en 5 minutos "
-            f"se asignará a otro repartidor."
-        ),
-        reply_markup=teclado_delivery_acepto(numero_orden, telegram_cliente)
-    )
 
     context.job_queue.run_once(
         recordatorio_aceptacion_delivery,
@@ -210,6 +319,10 @@ async def recordatorio_aceptacion_delivery(context: ContextTypes.DEFAULT_TYPE) -
     - Busca otro delivery disponible y le notifica
     - Si no hay más, reenvía recordatorio al mismo
     - Si ya superó DELIVERY_MAX_RECORDATORIOS, escala al admin
+
+    CORRECCIÓN: todos los envíos a repartidores pasan por
+    _notificar_repartidor_seguro() — si un candidato no es alcanzable,
+    se prueba con el siguiente en vez de dejar el job fallar en silencio.
     """
     data             = context.job.data
     numero_orden     = data["numero_orden"]
@@ -231,63 +344,80 @@ async def recordatorio_aceptacion_delivery(context: ContextTypes.DEFAULT_TYPE) -
     logger.info(f"[DELIVERY] Sin respuesta de {delivery_id} — intento {intento}/{DELIVERY_MAX_RECORDATORIOS}")
 
     if intento >= DELIVERY_MAX_RECORDATORIOS:
-        await context.bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
-            text=(
-                f"⚠️ NINGÚN DELIVERY RESPONDIÓ\n"
-                f"━━━━━━━━━━━━━━━━━━━━━\n"
-                f"🔖 Orden: {numero_orden}\n"
-                f"📍 Dirección: {direccion}\n"
-                f"🗺️ Maps: {maps_link}\n\n"
-                f"{resumen}\n\n"
-                f"Por favor coordina la entrega manualmente y "
-                f"notifica al cliente (ID: {telegram_cliente})."
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_CHAT_ID,
+                text=(
+                    f"⚠️ NINGÚN DELIVERY RESPONDIÓ\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔖 Orden: {numero_orden}\n"
+                    f"📍 Dirección: {direccion}\n"
+                    f"🗺️ Maps: {maps_link}\n\n"
+                    f"{resumen}\n\n"
+                    f"Por favor coordina la entrega manualmente y "
+                    f"notifica al cliente (ID: {telegram_cliente})."
+                )
             )
-        )
-        await context.bot.send_message(
-            chat_id=int(telegram_cliente),
-            text=(
-                "Estamos teniendo dificultades para asignar tu delivery. "
-                "El administrador te contactará en breve para coordinar. "
-                "Disculpa la demora!"
+        except Exception as e:
+            logger.error(f"[DELIVERY] No se pudo notificar al admin (max recordatorios): {e}")
+        try:
+            await context.bot.send_message(
+                chat_id=int(telegram_cliente),
+                text=(
+                    "Estamos teniendo dificultades para asignar tu delivery. "
+                    "El administrador te contactará en breve para coordinar. "
+                    "Disculpa la demora!"
+                )
             )
-        )
+        except Exception as e:
+            logger.error(f"[DELIVERY] No se pudo avisar al cliente {telegram_cliente}: {e}")
         return
 
     repartidores = get_repartidores_disponibles()
     siguientes   = [r for r in repartidores if r["telegram_id"] != delivery_id]
 
-    if siguientes:
-        delivery_id = siguientes[0]["telegram_id"]
-        await context.bot.send_message(
-            chat_id=int(delivery_id),
-            text=(
-                f"🛵 NUEVA ENTREGA DISPONIBLE\n"
-                f"━━━━━━━━━━━━━━━━━━━━━\n"
-                f"🔖 Orden: {numero_orden}\n"
-                f"📍 Dirección: {direccion}\n"
-                f"🗺️ Maps: {maps_link}\n\n"
-                f"{resumen}\n\n"
-                f"Acepta para continuar."
-            ),
+    texto_notif = (
+        f"🛵 NUEVA ENTREGA DISPONIBLE\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔖 Orden: {numero_orden}\n"
+        f"📍 Dirección: {direccion}\n"
+        f"🗺️ Maps: {maps_link}\n\n"
+        f"{resumen}\n\n"
+        f"Acepta para continuar."
+    )
+
+    nuevo_delivery_id = None
+    for candidato in siguientes:
+        ok = await _notificar_repartidor_seguro(
+            context, candidato["telegram_id"], texto_notif,
             reply_markup=teclado_delivery_acepto(numero_orden, telegram_cliente)
         )
-    else:
-        # Solo queda el mismo — reenviar recordatorio
-        await context.bot.send_message(
-            chat_id=int(delivery_id),
-            text=(
-                f"⏰ Tienes una entrega pendiente de aceptar.\n"
-                f"🔖 Orden: {numero_orden}\n"
-                f"📍 Dirección: {direccion}"
-            ),
+        if ok:
+            nuevo_delivery_id = candidato["telegram_id"]
+            break
+
+    if not nuevo_delivery_id:
+        # Nadie más disponible (o ninguno alcanzable) — reintentar con el mismo
+        texto_recordatorio = (
+            f"⏰ Tienes una entrega pendiente de aceptar.\n"
+            f"🔖 Orden: {numero_orden}\n"
+            f"📍 Dirección: {direccion}"
+        )
+        ok_mismo = await _notificar_repartidor_seguro(
+            context, delivery_id, texto_recordatorio,
             reply_markup=teclado_delivery_acepto(numero_orden, telegram_cliente)
         )
+        if not ok_mismo:
+            logger.warning(
+                f"[DELIVERY] Repartidor {delivery_id} sigue sin ser alcanzable "
+                f"en el reintento {intento} de la orden {numero_orden}."
+            )
+        nuevo_delivery_id = delivery_id
 
     context.job_queue.run_once(
         recordatorio_aceptacion_delivery,
         when=DELIVERY_ESPERA_ACEPTACION,
-        data={**data, "delivery_id": delivery_id, "intento": intento + 1},
+        data={**data, "delivery_id": nuevo_delivery_id, "intento": intento + 1},
         name=f"delivery_aceptacion_{numero_orden}"
     )
 
@@ -440,30 +570,41 @@ async def notificar_delivery_pedido_listo(context,
 
     Avisa al delivery que puede ir al bar a recoger el pedido y lanza
     un job de seguimiento para confirmar la entrega.
+
+    CORRECCIÓN: los envíos al delivery ahora están envueltos en try/except
+    — si el repartidor asignado ya no es alcanzable (bloqueó el bot, chat
+    inválido, etc.), se escala al admin en vez de interrumpir el callback
+    de "despachado" que dispara esta función.
     """
     entrega = get_entrega(numero_orden)
     if not entrega:
         logger.error(f"[DELIVERY] No se encontró registro de entrega para orden {numero_orden}")
-        await context.bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
-            text=(
-                f"⚠️ Pedido {numero_orden} despachado pero sin delivery registrado en DB. "
-                f"Verificar manualmente."
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_CHAT_ID,
+                text=(
+                    f"⚠️ Pedido {numero_orden} despachado pero sin delivery registrado en DB. "
+                    f"Verificar manualmente."
+                )
             )
-        )
+        except Exception as e:
+            logger.error(f"[DELIVERY] No se pudo notificar al admin: {e}")
         return
 
     delivery_id = entrega.get("telegram_delivery")
     if not delivery_id:
         logger.warning(f"[DELIVERY] No hay delivery asignado para orden {numero_orden}")
-        await context.bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
-            text=(
-                f"⚠️ Pedido {numero_orden} listo pero sin delivery asignado. "
-                f"Coordinar entrega manualmente. "
-                f"Cliente ID: {telegram_cliente}"
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_CHAT_ID,
+                text=(
+                    f"⚠️ Pedido {numero_orden} listo pero sin delivery asignado. "
+                    f"Coordinar entrega manualmente. "
+                    f"Cliente ID: {telegram_cliente}"
+                )
             )
-        )
+        except Exception as e:
+            logger.error(f"[DELIVERY] No se pudo notificar al admin: {e}")
         return
 
     actualizar_estado_entrega(numero_orden, "en_camino")
@@ -477,9 +618,9 @@ async def notificar_delivery_pedido_listo(context,
     else:
         ubicacion_txt = f"📍 Dirección: {dir_e}"
 
-    await context.bot.send_message(
-        chat_id=int(delivery_id),
-        text=(
+    ok = await _notificar_repartidor_seguro(
+        context, delivery_id,
+        (
             f"🟢 PEDIDO LISTO PARA RECOGER!\n"
             f"━━━━━━━━━━━━━━━━━━━━━\n"
             f"🔖 Orden: {numero_orden}\n\n"
@@ -490,17 +631,33 @@ async def notificar_delivery_pedido_listo(context,
         reply_markup=teclado_delivery_entregado(numero_orden, telegram_cliente)
     )
 
+    if not ok:
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_CHAT_ID,
+                text=(
+                    f"⚠️ No se pudo notificar al delivery (ID: {delivery_id}) que el "
+                    f"pedido {numero_orden} está listo. Verifica que haya iniciado el "
+                    f"bot con /start, o coordina la entrega manualmente.\n"
+                    f"Cliente ID: {telegram_cliente}"
+                )
+            )
+        except Exception as e:
+            logger.error(f"[DELIVERY] No se pudo notificar al admin (delivery inalcanzable): {e}")
+        # No se agenda seguimiento de entrega si el delivery no fue notificado —
+        # el admin debe coordinar manualmente.
+        return
+
     # Pedir ubicación en tiempo real AHORA — el delivery está a punto de moverse.
     # Esto permite al cliente seguir al repartidor con /estado mientras espera su pedido.
-    await context.bot.send_message(
-        chat_id=int(delivery_id),
-        text=(
+    await _notificar_repartidor_seguro(
+        context, delivery_id,
+        (
             "📍 *Antes de salir:* comparte tu ubicación en tiempo real para "
             "que el cliente pueda seguirte en el mapa mientras llevas el pedido.\n\n"
             "📎 → *Ubicación* → *Compartir ubicación en tiempo real*\n"
             "_(Elige 1 hora — se actualiza automáticamente mientras te mueves)_"
-        ),
-        parse_mode="Markdown"
+        )
     )
 
     context.job_queue.run_once(
@@ -539,22 +696,25 @@ async def recordatorio_entrega_delivery(context: ContextTypes.DEFAULT_TYPE) -> N
         return
 
     if intento >= 3:
-        await context.bot.send_message(
-            chat_id=ADMIN_CHAT_ID,
-            text=(
-                f"⚠️ DELIVERY NO CONFIRMÓ ENTREGA\n"
-                f"━━━━━━━━━━━━━━━━━━━━━\n"
-                f"🔖 Orden: {numero_orden}\n"
-                f"🛵 Delivery ID: {delivery_id}\n"
-                f"👤 Cliente ID: {telegram_cliente}\n\n"
-                f"Por favor verifica el estado de esta entrega."
+        try:
+            await context.bot.send_message(
+                chat_id=ADMIN_CHAT_ID,
+                text=(
+                    f"⚠️ DELIVERY NO CONFIRMÓ ENTREGA\n"
+                    f"━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"🔖 Orden: {numero_orden}\n"
+                    f"🛵 Delivery ID: {delivery_id}\n"
+                    f"👤 Cliente ID: {telegram_cliente}\n\n"
+                    f"Por favor verifica el estado de esta entrega."
+                )
             )
-        )
+        except Exception as e:
+            logger.error(f"[DELIVERY] No se pudo notificar al admin (entrega sin confirmar): {e}")
         return
 
-    await context.bot.send_message(
-        chat_id=int(delivery_id),
-        text=(
+    await _notificar_repartidor_seguro(
+        context, delivery_id,
+        (
             f"⏰ Recuerda confirmar la entrega de la orden {numero_orden} "
             f"cuando se la hayas entregado al cliente."
         ),

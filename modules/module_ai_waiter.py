@@ -5,8 +5,10 @@
 # ARQUITECTURA DE PROVEEDORES:
 #   ┌─────────────────────────────────────────────────────────────────┐
 #   │  CHAT (mesero IA)                                               │
-#   │  config.py → AI_PROVIDER='deepseek' → api.deepseek.com         │
-#   │              AI_PROVIDER='groq'     → api.groq.com (fallback)  │
+#   │  config.py → AI_PROVIDER='groq'  → api.groq.com (SDK nativo)    │
+#   │              AI_PROVIDER=<otro>  → cliente OpenAI-compatible    │
+#   │                                     genérico (AI_BASE_URL)      │
+#   │                                     Activo: Google Gemini       │
 #   │                                                                 │
 #   │  VOZ (transcripción Whisper)                                    │
 #   │  Siempre Groq — cuota de audio separada, 100 min/día gratis     │
@@ -15,11 +17,15 @@
 # PARA CAMBIAR EL COMPORTAMIENTO DE LA IA:
 #   → Editar ai_prompt.py, NO este archivo.
 #
-# PARA CAMBIAR EL MODELO O PROVEEDOR:
-#   → Editar config.py (AI_PROVIDER, DEEPSEEK_MODEL, GROQ_MODEL)
-#     o las variables de entorno en .env.
+# PARA CAMBIAR EL MODELO O PROVEEDOR DE CHAT:
+#   → Editar config.py (AI_PROVIDER, AI_API_KEY, AI_BASE_URL, AI_MODEL)
+#     o las variables de entorno en .env. NO requiere tocar este archivo:
+#     el cliente es genérico y compatible con cualquier proveedor que
+#     exponga un endpoint /chat/completions estilo OpenAI (DeepSeek,
+#     Google Gemini, OpenRouter, etc).
 
 import sys
+import re
 import hashlib
 import logging
 import time
@@ -30,12 +36,39 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import (
     AI_PROVIDER,
     GROQ_API_KEY, GROQ_MODEL,
-    DEEPSEEK_API_KEY, DEEPSEEK_BASE_URL, DEEPSEEK_MODEL,
+    AI_API_KEY, AI_BASE_URL, AI_MODEL,
 )
-from modules.module_menu import get_menu_texto_para_ia, get_menu_compacto_para_ia, get_seccion_para_ia
+from modules.module_menu import (get_menu_texto_para_ia, get_menu_compacto_para_ia,
+                                  get_seccion_para_ia, get_menu_grupos_para_ia)
 from ai_prompt import build_system_messages
 
 logger = logging.getLogger(__name__)
+
+# ─────────────────────────────────────────────
+# NOMBRES DE PROVEEDOR PARA LOGS (solo cosmético)
+#
+# El cliente HTTP es genérico (librería `openai` apuntando a AI_BASE_URL),
+# pero es útil que los logs digan "Gemini" en vez de mostrar una URL cruda.
+# Este mapeo es solo informativo — NO afecta el comportamiento del cliente.
+# Si se usa un proveedor no listado aquí, el log simplemente dice
+# "Proveedor OpenAI-compatible" con la URL completa.
+# ─────────────────────────────────────────────
+_DOMINIOS_CONOCIDOS = {
+    "generativelanguage.googleapis.com": "Google Gemini",
+    "api.deepseek.com":                  "DeepSeek",
+    "openrouter.ai":                     "OpenRouter",
+}
+
+
+def _detectar_nombre_proveedor(base_url: str) -> str:
+    """Devuelve un nombre legible del proveedor a partir del dominio de AI_BASE_URL."""
+    if not base_url:
+        return "Proveedor OpenAI-compatible (URL no configurada)"
+    for dominio, nombre in _DOMINIOS_CONOCIDOS.items():
+        if dominio in base_url:
+            return nombre
+    return f"Proveedor OpenAI-compatible ({base_url})"
+
 
 # ─────────────────────────────────────────────
 # CLIENTE DE IA — CHAT (proveedor configurable)
@@ -45,21 +78,13 @@ def _crear_cliente_chat():
     """
     Crea el cliente HTTP para el chat del mesero según AI_PROVIDER.
 
-    DeepSeek usa la librería openai con base_url apuntando a DeepSeek.
-    Groq usa su propio cliente (mismo protocolo, distinto SDK).
+    AI_PROVIDER == 'groq' → SDK nativo de Groq.
+    Cualquier otro valor  → cliente genérico de la librería `openai`
+                             apuntando a AI_BASE_URL. Funciona igual con
+                             DeepSeek, Google Gemini, OpenRouter, etc. —
+                             el código no depende de cuál sea.
     """
-    if AI_PROVIDER == 'deepseek':
-        if not DEEPSEEK_API_KEY:
-            raise RuntimeError(
-                "[AI] AI_PROVIDER='deepseek' pero DEEPSEEK_API_KEY no está configurado.\n"
-                "  → Añade DEEPSEEK_API_KEY=sk-... a tu archivo .env\n"
-                "  → Obtén la clave en https://platform.deepseek.com"
-            )
-        from openai import OpenAI
-        cliente = OpenAI(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL)
-        _modelo = DEEPSEEK_MODEL
-        logger.info(f"[AI] Proveedor chat: DeepSeek — modelo: {_modelo}")
-    else:
+    if AI_PROVIDER == 'groq':
         if not GROQ_API_KEY:
             raise RuntimeError(
                 "[AI] AI_PROVIDER='groq' pero GROQ_API_KEY no está configurado.\n"
@@ -69,6 +94,22 @@ def _crear_cliente_chat():
         cliente = Groq(api_key=GROQ_API_KEY)
         _modelo = GROQ_MODEL
         logger.info(f"[AI] Proveedor chat: Groq — modelo: {_modelo}")
+    else:
+        if not AI_API_KEY:
+            raise RuntimeError(
+                f"[AI] AI_PROVIDER='{AI_PROVIDER}' pero AI_API_KEY no está configurado.\n"
+                "  → Añade AI_API_KEY=... y AI_BASE_URL=... a tu archivo .env\n"
+                "  → Ejemplo (Google Gemini, gratis, sin tarjeta):\n"
+                "      AI_API_KEY=AIza...\n"
+                "      AI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/\n"
+                "      AI_MODEL=gemini-2.5-flash\n"
+                "  → Obtén la clave en https://aistudio.google.com/apikey"
+            )
+        from openai import OpenAI
+        cliente = OpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL)
+        _modelo = AI_MODEL
+        nombre_proveedor = _detectar_nombre_proveedor(AI_BASE_URL)
+        logger.info(f"[AI] Proveedor chat: {nombre_proveedor} — modelo: {_modelo}")
     return cliente, _modelo
 
 
@@ -78,9 +119,10 @@ _ai_client, _AI_MODEL = _crear_cliente_chat()
 # CLIENTE GROQ — SOLO PARA WHISPER (voz)
 #
 # La transcripción de voz siempre usa Groq porque:
-#   1. DeepSeek no tiene API de audio.
+#   1. Ningún otro proveedor configurado aquí tiene por qué exponer
+#      una API de audio equivalente.
 #   2. La cuota de audio de Groq es independiente de los tokens de chat.
-#      100 min/día gratis no se "gasta" aunque el chat use DeepSeek.
+#      100 min/día gratis no se "gasta" aunque el chat use otro proveedor.
 # ─────────────────────────────────────────────
 try:
     from groq import Groq as _GroqWhisper
@@ -106,20 +148,50 @@ def _cargar_errores_chat() -> tuple:
     REINTENTABLES : errores transitorios (429, conexión caída, timeout, 5xx).
     FATALES       : errores permanentes — reintentar no ayuda:
         401 auth, 400 bad request, 402 sin saldo, 404 modelo no encontrado.
-        Detectar el 404 de inmediato evita los 3 reintentos innecesarios que
-        se veían cuando el modelo free dejó de estar disponible en OpenRouter.
+        Detectar el 404 de inmediato evita reintentos innecesarios cuando
+        el nombre del modelo está mal escrito o dejó de estar disponible.
+
+    FIX (2026-07-15) — CRASH "catching classes that do not inherit from
+    BaseException is not allowed":
+        El SDK de Groq no expone NotFoundError como clase separada. La
+        versión anterior usaba `NotFoundError = type(None)` (es decir,
+        NoneType) como relleno dentro de la tupla _ERRORES_FATALES. El
+        problema: NoneType NO es una subclase de Exception. En cuanto
+        ocurría CUALQUIER excepción real dentro de _llamar_ai_con_backoff()
+        (ej. un 400/404 legítimo al probar un modelo nuevo), Python
+        necesitaba evaluar `except _ERRORES_FATALES:` para ver si
+        coincidía, y esa evaluación fallaba de inmediato porque la tupla
+        contenía un tipo no-excepción — enmascarando el error real del
+        proveedor con un TypeError de Python sobre la propia tupla.
+
+        Este bug estaba dormido desde siempre para el proveedor Groq: solo
+        se manifiesta cuando ocurre una excepción real dentro del try. Con
+        Llama 4 Scout nunca se disparó ninguna excepción en producción, así
+        que nunca se topó con la tupla rota. Al migrar a otro modelo
+        (openai/gpt-oss-120b) la primera excepción real que ocurrió
+        (cualquiera que haya sido) quedó oculta detrás de este crash.
+
+        FIX: NotFoundError ahora es una subclase real de Exception (nunca
+        va a coincidir con ningún error real de Groq, pero es válida
+        dentro de la tupla para isinstance()). Con este fix, si el error
+        original persiste, el log mostrará el mensaje real del proveedor
+        en vez de este TypeError.
     """
     try:
-        if AI_PROVIDER == 'deepseek':
+        if AI_PROVIDER == 'groq':
+            from groq import (RateLimitError, APIStatusError,
+                              APIConnectionError, APITimeoutError,
+                              AuthenticationError, BadRequestError)
+            # Groq no expone NotFoundError por separado — se define aquí
+            # como una subclase real de Exception (nunca coincide con
+            # ningún error real, pero es válida dentro de la tupla).
+            class NotFoundError(Exception):
+                pass
+        else:
             from openai import (RateLimitError, APIStatusError,
                                 APIConnectionError, APITimeoutError,
                                 AuthenticationError, BadRequestError,
                                 NotFoundError)
-        else:
-            from groq import (RateLimitError, APIStatusError,
-                              APIConnectionError, APITimeoutError,
-                              AuthenticationError, BadRequestError)
-            NotFoundError = type(None)   # groq no expone NotFoundError por separado
 
         # Solo errores de red/transitorios son reintentables.
         # APIStatusError cubre 4xx/5xx genéricos pero los filtramos
@@ -135,6 +207,112 @@ _ERRORES_REINTENTABLES, _ERRORES_FATALES = _cargar_errores_chat()
 
 
 # ─────────────────────────────────────────────
+# CUOTA DIARIA AGOTADA — NO RECUPERABLE CON REINTENTOS (2026-07-11)
+#
+# BUG DETECTADO: el escalamiento de max_tokens (ver más abajo) puede
+# consumir hasta 4 llamadas reales al proveedor en un solo turno cuando la
+# respuesta se corta repetidamente por longitud. En el plan gratuito de
+# Gemini (gemini-2.5-flash) el límite diario observado en producción fue
+# de solo 20 solicitudes/día ("GenerateRequestsPerDayPerProjectPerModel-
+# FreeTier"), muy por debajo de lo documentado originalmente (~1500/día) —
+# Google puede variar este cupo por proyecto/cuenta. Al agotarse, CADA
+# reintento posterior recibe el mismo 429 RESOURCE_EXHAUSTED de inmediato,
+# así que el backoff exponencial normal (pensado para ráfagas de tráfico
+# que se liberan en segundos) no tiene ningún efecto — solo demora la
+# respuesta al cliente y termina igual en el mensaje genérico de error.
+#
+# FIX: detectar específicamente el 429 de cuota DIARIA (distinto de un
+# límite por minuto/ráfaga, que sí conviene reintentar) y fallar rápido
+# con un mensaje claro para el cliente y un log accionable para el admin,
+# en vez de agotar los _MAX_INTENTOS sin ninguna posibilidad real de éxito.
+# ─────────────────────────────────────────────
+
+class _CuotaDiariaAgotadaError(Exception):
+    """Señala que el proveedor de IA agotó su cuota DIARIA (no recuperable en el corto plazo)."""
+    pass
+
+
+def _es_quota_diaria_agotada(error) -> bool:
+    """
+    Retorna True si el error 429 corresponde a una cuota DIARIA agotada
+    (ej: quotaId 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' de
+    Gemini), en vez de un límite de ráfaga por minuto que sí se libera
+    en segundos y donde reintentar SÍ tiene sentido.
+    """
+    texto = str(error)
+    return "PerDay" in texto or "per day" in texto.lower()
+
+
+# ─────────────────────────────────────────────
+# SALDO INSUFICIENTE (402) — NO RECUPERABLE CON REINTENTOS (2026-07-12)
+#
+# BUG DETECTADO: al cambiar de proveedor (Gemini → DeepSeek), un 402
+# "Insufficient Balance" llega envuelto en APIStatusError — la misma clase
+# genérica que cubre errores 5xx transitorios del servidor. El código lo
+# trataba como reintentable: gastaba los 4 intentos con backoff exponencial
+# (~8s totales) antes de rendirse. Un saldo insuficiente no se resuelve
+# solo en 8 segundos — reintentar es tan inútil como con la cuota diaria
+# de Gemini (ver más arriba). Aplica a CUALQUIER proveedor OpenAI-
+# compatible que devuelva 402 por falta de saldo/crédito, no solo DeepSeek.
+# ─────────────────────────────────────────────
+
+class _SinSaldoError(Exception):
+    """Señala que la cuenta del proveedor de IA no tiene saldo/crédito disponible."""
+    pass
+
+
+def _es_sin_saldo(error) -> bool:
+    """
+    Retorna True si el error corresponde a saldo/crédito insuficiente en
+    la cuenta del proveedor (HTTP 402 Payment Required, o el mensaje
+    'Insufficient Balance' que usa DeepSeek). Se revisa tanto el código de
+    estado HTTP como el texto del error, porque distintos proveedores
+    exponen el 402 de formas distintas según el SDK.
+    """
+    status = getattr(error, "status_code", None)
+    if status == 402:
+        return True
+    texto = str(error).lower()
+    return "insufficient balance" in texto or "'code': 402" in texto
+
+
+# ─────────────────────────────────────────────
+# "THINKING MODE" — desactivar en proveedores que lo activan por defecto
+# (2026-07-13, experimental)
+#
+# HIPÓTESIS (no confirmada — no hay forma de probarla en esta sesión):
+# GLM-4.7-Flash (Z.AI) truncaba casi TODAS las respuestas por longitud,
+# incluso agotando los 4 intentos con max_tokens=1600. La documentación
+# oficial de Z.AI muestra su ejemplo de API con 'thinking': {'type':
+# 'enabled'} en el cuerpo de la solicitud — si ese modo de razonamiento
+# está activado por defecto, el "pensamiento" invisible del modelo puede
+# estar consumiendo buena parte del presupuesto de max_tokens antes de
+# escribir la respuesta visible, explicando los cortes constantes.
+#
+# FIX EXPERIMENTAL: se envía 'thinking': {'type': 'disabled'} vía
+# extra_body SOLO cuando AI_PROVIDER indica explícitamente un proveedor
+# que use este campo (para no arriesgar romper Groq/Gemini/DeepSeek, que
+# no lo conocen y podrían rechazar un campo desconocido con 400 Bad
+# Request). Si José prueba esto con Z.AI y sigue fallando igual, o si da
+# error 400 por campo no reconocido, avisar para revertir — es un intento
+# razonado a partir de la documentación pública, no algo verificado en
+# producción.
+# ─────────────────────────────────────────────
+
+_PROVEEDORES_CON_THINKING_OPCIONAL = {"zai", "z.ai", "glm"}
+
+
+def _extra_body_llamada() -> dict | None:
+    """
+    Retorna el extra_body a enviar en la llamada de chat, o None si el
+    proveedor configurado no necesita ningún parámetro especial.
+    """
+    if AI_PROVIDER.lower() in _PROVEEDORES_CON_THINKING_OPCIONAL:
+        return {"thinking": {"type": "disabled"}}
+    return None
+
+
+# ─────────────────────────────────────────────
 # CONFIGURACIÓN DE REINTENTOS
 # ─────────────────────────────────────────────
 
@@ -142,6 +320,50 @@ _MAX_INTENTOS  = 4     # intentos totales antes de devolver error al cliente
 _ESPERA_BASE   = 1.0   # segundos de espera en el primer reintento
 _ESPERA_MAX    = 16.0  # tope de espera
 _JITTER        = 0.5   # variación aleatoria para evitar thundering herd
+
+# Escalamiento de max_tokens ante respuestas cortadas por longitud
+# (finish_reason='length'). Ver comentario detallado en
+# _llamar_ai_con_backoff() — fix 2026-07-11 (v2).
+_MAX_TOKENS_INICIAL    = 700    # antes fijo en 512 — insuficiente para
+                                 # respuestas de cambio de pedido/combo
+_MAX_TOKENS_INCREMENTO = 300    # cuánto sube max_tokens en cada reintento
+                                 # por corte de longitud
+_MAX_TOKENS_TOPE       = 1600   # tope máximo de tokens por respuesta
+
+# ─────────────────────────────────────────────
+# PRESUPUESTO DE TOKENS MÁS ALTO PARA MODELOS "RAZONADORES" (2026-07-16)
+#
+# CAUSA: openai/gpt-oss-120b y openai/gpt-oss-20b generan tokens de
+# razonamiento internos (reasoning) ANTES de la respuesta visible, y esos
+# tokens consumen el mismo presupuesto de max_tokens que la respuesta
+# final (confirmado en la documentación oficial de Groq — reasoning_effort
+# medium es el valor por defecto de estos modelos). Con el presupuesto
+# pensado para Llama 4 Scout (que no razona), gpt-oss-120b se quedaba sin
+# espacio en la mayoría de los turnos — visto en producción: cortes por
+# longitud (finish_reason='length') en casi todos los turnos de una
+# conversación real, forzando reintentos que además demoran la respuesta
+# al cliente.
+#
+# FIX: si el modelo configurado es de la familia gpt-oss, se usa un
+# presupuesto inicial y un tope más altos desde el primer intento —
+# reduce la frecuencia de cortes y, con eso, la lentitud percibida.
+# ─────────────────────────────────────────────
+
+def _es_modelo_razonador(modelo: str) -> bool:
+    """Retorna True si el modelo genera tokens de razonamiento internos
+    que compiten por el presupuesto de max_tokens (familia gpt-oss)."""
+    return "gpt-oss" in (modelo or "").lower()
+
+
+if _es_modelo_razonador(_AI_MODEL):
+    _MAX_TOKENS_INICIAL    = 1300
+    _MAX_TOKENS_INCREMENTO = 500
+    _MAX_TOKENS_TOPE       = 2500
+    logger.info(
+        f"[AI] Modelo razonador detectado ({_AI_MODEL}) — presupuesto de "
+        f"tokens elevado: inicial={_MAX_TOKENS_INICIAL}, "
+        f"tope={_MAX_TOKENS_TOPE}."
+    )
 
 
 # ─────────────────────────────────────────────
@@ -215,6 +437,10 @@ def invalidar_cache_menu() -> None:
 # ─────────────────────────────────────────────
 
 _KEYWORDS_SECCION: list[tuple[str, list[str]]] = [
+    ("cocteles", [
+        "coctel", "cóctel", "cocteles", "cócteles", "cocktail",
+        "trago", "tragos", "copa", "copas",
+    ]),
     ("micheladas_especiales", [
         "rusa", "glacial", "luna azul", "luna morada", "especiale", "especial",
         "vodka", "tequila", "curacao", "menta", "con alcohol",
@@ -238,7 +464,7 @@ _KEYWORDS_SECCION: list[tuple[str, list[str]]] = [
         "taza", "caliente",
     ]),
     ("empanadas", [
-        "empanada", "empanadas", "hawaiana", "pollo", "carne",
+        "empanada", "empanadas", "hawaiana", "guariche", "verde",
     ]),
     ("tostadas", [
         "tostada", "tostadas", "toast", "jamón", "jamon", "mixta",
@@ -253,24 +479,48 @@ _FRASES_MENU_COMPLETO = [
     "todo lo que tienen", "todo lo que hay",
 ]
 
+# FIX (2026-07-05): antes "menu" a secas no coincidía con ninguna frase de
+# _FRASES_MENU_COMPLETO ni con ninguna keyword de sección, así que cliente
+# pidiendo simplemente "Menu" recibía el menú COMPACTO (que igual lista
+# cada sabor por categoría) y el modelo terminaba reformateándolo como el
+# detalle completo de siempre. Ahora "menu"/"menú"/"carta" activan
+# explícitamente el resumen de grupos (ver get_menu_grupos_para_ia).
+_FRASES_MENU_GENERICO = _FRASES_MENU_COMPLETO + ["menu", "menú", "carta"]
+
+# Si el mensaje combina "menú" con estas palabras, NO es una solicitud de
+# menú genérico — son los combos especiales que ya maneja el prompt
+# ("menú comida" → empanadas+tostadas, "menú bebidas" → frías, "menú
+# caliente" → bebidas calientes). Esos casos deben seguir usando el menú
+# compacto completo para que la IA arme la combinación correcta.
+_EXCEPCIONES_MENU_GENERICO = [
+    "comida", "bebida", "caliente", "fria", "fría", "frias", "frías",
+]
+
 
 def _detectar_seccion_relevante(mensaje: str, historial: list) -> str | None:
     """
     Detecta qué sección del menú es relevante para el mensaje actual.
 
     Retorna:
-        "completo"   → cliente pide ver todo el menú
+        "grupos"     → cliente pide el menú de forma genérica (resumen por grupos)
         "granizados" → cliente pregunta por granizados (o cualquier otra sección)
         None         → no hay categoría clara → usar solo menú compacto
     """
     msg_norm = mensaje.lower().strip()
 
-    if any(f in msg_norm for f in _FRASES_MENU_COMPLETO):
-        return "completo"
-
+    # 1. Categoría específica primero — "menú granizados" debe mostrar el
+    #    detalle de granizados, no el resumen genérico de grupos, aunque
+    #    el mensaje también contenga la palabra "menú".
     for seccion, keywords in _KEYWORDS_SECCION:
         if any(k in msg_norm for k in keywords):
             return seccion
+
+    # 2. Menú genérico o "menú completo" → resumen de grupos (con emojis
+    #    y rango de precios). Se excluyen los combos comida/bebidas/caliente,
+    #    que ya se resuelven con el menú compacto completo (ver arriba).
+    if (any(f in msg_norm for f in _FRASES_MENU_GENERICO)
+            and not any(e in msg_norm for e in _EXCEPCIONES_MENU_GENERICO)):
+        return "grupos"
 
     if historial:
         ultimo_bot = next(
@@ -293,16 +543,16 @@ def _construir_menu_inteligente(mensaje: str, historial: list) -> str:
     ┌─────────────────────────────┬──────────────┬───────────────────────────┐
     │ Situación                   │ Tokens aprox │ Qué se inyecta            │
     ├─────────────────────────────┼──────────────┼───────────────────────────┤
-    │ Pide menú completo          │ ~800         │ Menú completo IA          │
+    │ Pide menú genérico/completo │ ~100         │ Resumen de grupos         │
     │ Pregunta por una categoría  │ ~300         │ Compacto + sección        │
     │ Conversación general / pago │ ~150         │ Solo compacto             │
     └─────────────────────────────┴──────────────┴───────────────────────────┘
     """
     seccion = _detectar_seccion_relevante(mensaje, historial)
 
-    if seccion == "completo":
-        logger.debug("[MENU_SMART] → Menú completo (~800 tokens)")
-        return _get_menu_cacheado()
+    if seccion == "grupos":
+        logger.debug("[MENU_SMART] → Resumen de grupos (menú genérico, ~100 tokens)")
+        return get_menu_grupos_para_ia()
 
     compacto = _get_menu_compacto_cacheado()
 
@@ -408,6 +658,39 @@ def _preparar_historial(historial: list) -> tuple[list, str | None]:
 
 
 # ─────────────────────────────────────────────
+# CONSOLIDACIÓN DE MENSAJES SYSTEM — CRÍTICO PARA COMPATIBILIDAD
+#
+# BUG DETECTADO EN PRODUCCIÓN (julio 2026, proveedor Gemini):
+#   build_system_messages() en ai_prompt.py genera VARIOS mensajes
+#   separados con role='system' (prompt principal, contexto cliente,
+#   contexto carrito, contexto estado). Groq y DeepSeek procesan múltiples
+#   mensajes system consecutivos sin problema, pero el endpoint compatible
+#   de Google Gemini NO los maneja igual: en pruebas reales, el modelo
+#   llegó a repetir texto crudo de un mensaje system directamente en su
+#   respuesta visible al cliente (ej. "CARRITO: vacío...") e ignoró el
+#   menú real inyectado, inventando un menú genérico de su conocimiento
+#   general en vez de usar el de RODAVI BAR.
+#
+# FIX: combinar TODOS los mensajes system en uno solo antes de enviarlos.
+#   Es una corrección general — un único mensaje system es el formato más
+#   compatible entre proveedores y no afecta negativamente a Groq/DeepSeek.
+# ─────────────────────────────────────────────
+
+def _consolidar_system_messages(messages: list) -> list:
+    """
+    Combina todos los dicts con role='system' de la lista en uno solo,
+    colocado al inicio, preservando el orden del resto de mensajes
+    (historial + turno del usuario).
+    """
+    partes_system = [m["content"] for m in messages if m.get("role") == "system"]
+    resto         = [m for m in messages if m.get("role") != "system"]
+    if not partes_system:
+        return resto
+    system_unico = {"role": "system", "content": "\n\n".join(partes_system)}
+    return [system_unico] + resto
+
+
+# ─────────────────────────────────────────────
 # FUNCIÓN PRINCIPAL DE CHAT
 # ─────────────────────────────────────────────
 
@@ -454,8 +737,35 @@ def chat_with_ai(
     messages.extend(historial_reciente)
     messages.append({"role": "user", "content": mensaje_usuario})
 
+    # Consolidar todos los mensajes system en uno solo antes de enviar.
+    # Ver comentario en _consolidar_system_messages() — necesario para que
+    # Gemini (y cualquier proveedor con manejo estricto de roles) reciba el
+    # menú y el contexto como instrucciones invisibles, no como diálogo.
+    messages = _consolidar_system_messages(messages)
+
     try:
         return _llamar_ai_con_backoff(messages)
+    except _CuotaDiariaAgotadaError:
+        # Ya se registró el detalle técnico en _llamar_ai_con_backoff().
+        # Mensaje honesto pero no técnico para el cliente — distinto del
+        # genérico "problema técnico" para que José pueda diferenciar en
+        # los reportes de conversación si el cliente reporta esta frase.
+        return (
+            "Estamos con muchísima demanda en este momento y no puedo "
+            "generar respuestas por ahora 🙏 Por favor intenta de nuevo "
+            "en unos minutos, o escribe *hablar con el administrador* "
+            "si es urgente."
+        )
+    except _SinSaldoError:
+        # Ya se registró el detalle técnico en _llamar_ai_con_backoff().
+        # Este error no depende del volumen de tráfico ni se resuelve
+        # esperando — requiere que José recargue saldo en el proveedor.
+        # Mensaje distinto a propósito, para diferenciarlo en logs.
+        return (
+            "Estamos presentando un inconveniente técnico temporal 🙏 "
+            "Por favor escribe *hablar con el administrador* para que te "
+            "atienda directamente mientras lo resolvemos."
+        )
     except Exception as e:
         logger.error(f"[AI] Error definitivo tras {_MAX_INTENTOS} intentos: {e}")
         return "Disculpa, tuve un problema técnico. ¿Me repites tu mensaje? 😊"
@@ -479,20 +789,127 @@ def _llamar_ai_con_backoff(messages: list) -> str:
         intento 3 → esperar 4s ± jitter
         intento 4 → esperar 8s ± jitter (tope: 16s)
         Para 429 con Retry-After: usar ese valor (max 30s).
+
+    VALIDACIÓN DE RESPUESTA COMPLETA (2026-07-11):
+        Un HTTP 200 exitoso NO garantiza que el contenido esté completo.
+        Se detectó en producción (proveedor Gemini) un caso real donde la
+        respuesta llegó cortada a media palabra ("¡Listo! 1x Michel" en
+        vez de "...Michelada Tradicional Pequeña anotado.") sin lanzar
+        NINGUNA excepción — el cliente HTTP consideró la llamada exitosa,
+        pero el proveedor cortó la generación antes de completarla (motivo
+        típico: finish_reason distinto de 'stop' — límite de longitud,
+        filtro de seguridad, u otra causa propia del proveedor).
+
+        Antes: cualquier contenido no vacío se devolvía como válido, sin
+        verificar finish_reason, mostrando texto roto al cliente.
+
+        Ahora: se lee choice.finish_reason. Si es distinto de 'stop' (o
+        None, que algunos proveedores usan igual para respuestas completas)
+        se trata como una respuesta a reintentar. Si se agotan los
+        intentos, se devuelve un mensaje de error amigable en vez de
+        contenido incompleto. Lo mismo aplica si el contenido queda vacío
+        tras strip().
+
+    ESCALAMIENTO DE max_tokens ANTE finish_reason='length' (2026-07-11, v2):
+        BUG DETECTADO EN PRODUCCIÓN: el fix anterior reintentaba la llamada
+        tras una respuesta truncada por longitud, pero SIEMPRE con el mismo
+        max_tokens (512). Reintentar con exactamente los mismos parámetros
+        no soluciona un corte por longitud — el modelo vuelve a generar una
+        respuesta de tamaño similar y se corta en el mismo punto otra vez,
+        agotando los 4 intentos con idéntico resultado ("Disculpa, tuve un
+        problema generando la respuesta completa..."). Se confirmó en un
+        caso real: pedir un cambio de pedido con promo (varias líneas de
+        confirmación + recálculo de combo) generó respuestas que excedían
+        512 tokens en los 4 intentos consecutivos, siempre con
+        finish_reason='length'.
+
+        FIX GENERAL: cuando finish_reason == 'length', el max_tokens de la
+        SIGUIENTE llamada se incrementa (_MAX_TOKENS_INCREMENTO), hasta un
+        tope (_MAX_TOKENS_TOPE). El valor inicial también sube de 512 a
+        _MAX_TOKENS_INICIAL para reducir la frecuencia del problema desde
+        el primer intento. Cubre cualquier respuesta legítimamente larga
+        (cambios de pedido complejos, resúmenes con varios ítems,
+        explicaciones de promos) — no es un parche para el caso puntual
+        reportado, sino para toda la clase de error.
     """
-    ultimo_error = None
+    ultimo_error      = None
+    max_tokens_actual = _MAX_TOKENS_INICIAL
+    extra_body        = _extra_body_llamada()
 
     for intento in range(1, _MAX_INTENTOS + 1):
         try:
-            response = _ai_client.chat.completions.create(
+            kwargs_llamada = dict(
                 model=_AI_MODEL,
                 messages=messages,
-                max_tokens=512,
+                max_tokens=max_tokens_actual,
                 temperature=0.7,
             )
+            if extra_body:
+                kwargs_llamada["extra_body"] = extra_body
+            response = _ai_client.chat.completions.create(**kwargs_llamada)
+
+            choice        = response.choices[0]
+            contenido     = choice.message.content or ""
+            finish_reason = getattr(choice, "finish_reason", None)
+
+            # ── Respuesta cortada por el proveedor (sin excepción) ─────────
+            if finish_reason not in (None, "stop"):
+                if finish_reason == "length":
+                    tokens_antes      = max_tokens_actual
+                    max_tokens_actual = min(
+                        max_tokens_actual + _MAX_TOKENS_INCREMENTO,
+                        _MAX_TOKENS_TOPE
+                    )
+                    logger.warning(
+                        f"[AI] Respuesta cortada por longitud (max_tokens={tokens_antes}) — "
+                        f"subiendo a {max_tokens_actual} para el próximo intento."
+                    )
+
+                if intento == _MAX_INTENTOS:
+                    logger.error(
+                        f"[AI] Respuesta incompleta tras {_MAX_INTENTOS} intentos "
+                        f"(finish_reason={finish_reason}, max_tokens_final={max_tokens_actual}): "
+                        f"'{contenido[:80]}...'"
+                    )
+                    return (
+                        "Disculpa, tuve un problema generando la respuesta completa. "
+                        "¿Me repites tu mensaje? 😊"
+                    )
+
+                # Si el corte fue por longitud, subir max_tokens YA es la
+                # corrección — no hace falta el backoff largo de errores de
+                # red. Para otros finish_reason (ej. algún filtro del
+                # proveedor) se mantiene el backoff exponencial normal.
+                if finish_reason == "length":
+                    espera = 0.3
+                else:
+                    espera = min(_ESPERA_BASE * (2 ** (intento - 1)), _ESPERA_MAX)
+                    espera += random.uniform(-_JITTER, _JITTER)
+                    espera = max(espera, 0.1)
+
+                logger.warning(
+                    f"[AI] Respuesta incompleta (finish_reason={finish_reason}) — "
+                    f"reintentando en {espera:.1f}s (intento {intento}/{_MAX_INTENTOS})"
+                )
+                time.sleep(espera)
+                continue
+
+            # ── Contenido vacío pese a finish_reason='stop' (caso raro) ────
+            if not contenido.strip():
+                if intento == _MAX_INTENTOS:
+                    logger.error("[AI] Respuesta vacía tras agotar reintentos.")
+                    return "Disculpa, no pude generar una respuesta. ¿Me repites tu mensaje? 😊"
+                logger.warning(
+                    f"[AI] Respuesta vacía — reintentando (intento {intento}/{_MAX_INTENTOS})"
+                )
+                continue
+
             if intento > 1:
-                logger.info(f"[AI] Éxito en intento {intento}/{_MAX_INTENTOS}")
-            return response.choices[0].message.content
+                logger.info(
+                    f"[AI] Éxito en intento {intento}/{_MAX_INTENTOS} "
+                    f"(max_tokens={max_tokens_actual})"
+                )
+            return contenido
 
         except _ERRORES_FATALES as e:
             logger.error(f"[AI] Error fatal: {type(e).__name__}: {e}")
@@ -501,6 +918,33 @@ def _llamar_ai_con_backoff(messages: list) -> str:
         except _ERRORES_REINTENTABLES as e:
             ultimo_error = e
             es_429       = 'RateLimitError' in type(e).__name__
+
+            # ── Saldo insuficiente (402) — fallar rápido, no reintentar ────
+            # Ver comentario en _es_sin_saldo(). No depende de es_429: el
+            # proveedor puede envolver un 402 en APIStatusError genérico
+            # (visto en producción con DeepSeek), no en RateLimitError.
+            if _es_sin_saldo(e):
+                logger.error(
+                    "[AI] SALDO INSUFICIENTE EN LA CUENTA DEL PROVEEDOR — no "
+                    "se reintenta. Verifica el saldo/crédito en el panel del "
+                    "proveedor configurado (AI_PROVIDER en .env). "
+                    f"Detalle: {e}"
+                )
+                raise _SinSaldoError(str(e)) from e
+
+            # ── Cuota DIARIA agotada — fallar rápido, no reintentar ────────
+            # Ver comentario en _es_quota_diaria_agotada(). Reintentar aquí
+            # solo desperdicia tiempo de respuesta al cliente: el 429
+            # volverá a ocurrir de inmediato en cada intento restante.
+            if es_429 and _es_quota_diaria_agotada(e):
+                logger.error(
+                    "[AI] CUOTA DIARIA DEL PROVEEDOR AGOTADA — no se reintenta. "
+                    "Verifica el plan/facturación en "
+                    "https://ai.google.dev/gemini-api/docs/rate-limits o "
+                    "considera cambiar AI_MODEL/AI_PROVIDER en .env. "
+                    f"Detalle: {e}"
+                )
+                raise _CuotaDiariaAgotadaError(str(e)) from e
 
             if intento == _MAX_INTENTOS:
                 logger.error(
@@ -538,25 +982,45 @@ def _llamar_ai_con_backoff(messages: list) -> str:
 
 def _extraer_retry_after(error) -> float | None:
     """
-    Extrae el valor del header Retry-After de un RateLimitError.
-    Compatible con Groq y OpenAI (ambos exponen response.headers).
-    Retorna None si no está disponible → el caller usa backoff exponencial.
+    Extrae el valor de espera sugerido por el proveedor ante un 429.
+
+    Compatible con dos formatos:
+      1. Header HTTP 'Retry-After' — usado por Groq y OpenAI.
+      2. Campo 'retryDelay': '44s' embebido en el cuerpo JSON del error —
+         formato de Gemini, que NO lo expone como header HTTP. Sin este
+         fallback, _extraer_retry_after() siempre devolvía None para
+         Gemini y el caller caía al backoff exponencial genérico (tope
+         16s) en vez de respetar el tiempo real que el proveedor pide.
+
+    Retorna None si no está disponible en ningún formato → el caller usa
+    backoff exponencial.
     """
     try:
         headers = error.response.headers
         valor   = headers.get("retry-after") or headers.get("Retry-After")
-        return float(valor) if valor else None
+        if valor:
+            return float(valor)
     except Exception:
-        return None
+        pass
+
+    try:
+        m = re.search(r"retryDelay['\"]?\s*:\s*['\"]?(\d+(?:\.\d+)?)s", str(error))
+        if m:
+            return float(m.group(1))
+    except Exception:
+        pass
+
+    return None
 
 
 # ─────────────────────────────────────────────
 # TRANSCRIPCIÓN DE VOZ — Groq Whisper
 #
-# DeepSeek no tiene API de audio, así que la voz SIEMPRE pasa por Groq.
+# Ningún otro proveedor configurado en este archivo expone una API de
+# audio equivalente, así que la voz SIEMPRE pasa por Groq.
 # La clave GROQ_API_KEY es necesaria si se usan mensajes de voz.
 # La cuota de Whisper (minutos de audio) es SEPARADA de los tokens de chat,
-# por lo que no interfiere aunque el chat use DeepSeek.
+# por lo que no interfiere aunque el chat use otro proveedor.
 # ─────────────────────────────────────────────
 
 _WHISPER_MODEL     = "whisper-large-v3"

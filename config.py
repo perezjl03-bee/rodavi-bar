@@ -25,12 +25,9 @@ BANCOS_ACEPTADOS          = ['Produbanco', 'Banco Guayaquil', 'Banco Pichincha']
 
 # ─────────────────────────────────────────────
 # Rutas del sistema — todas ABSOLUTAS
-# FIX: antes eran relativas y fallaban si el bot se ejecutaba
-# desde una carpeta distinta a C:\rodavi_bar_bot\
 # ─────────────────────────────────────────────
 DB_PATH           = str(BASE_DIR / 'data'  / 'rodavi.db')
 # MENU_PATH eliminado — el menú se gestiona 100% desde la BD (productos_config).
-# El archivo data/menu.json se conserva como respaldo histórico pero ya no se lee.
 COMPROBANTES_PATH = str(BASE_DIR / 'data'  / 'comprobantes')
 REPORTS_PATH      = str(BASE_DIR / 'reports')
 MEDIA_PATH        = str(BASE_DIR / 'media' / 'menu_images') + os.sep
@@ -38,27 +35,39 @@ MEDIA_PATH        = str(BASE_DIR / 'media' / 'menu_images') + os.sep
 # ─────────────────────────────────────────────
 # PROVEEDOR DE IA — CHAT DEL MESERO
 #
-# AI_PROVIDER = 'deepseek'  →  api.deepseek.com (RECOMENDADO)
-#   • 5 millones de tokens gratis al crear cuenta nueva
-#   • Luego ~$0.28/M tokens de entrada, $0.42/M de salida (muy barato)
-#   • Sin rate-limits en el plan de pago, estables en el gratuito
-#   • Obtener clave: https://platform.deepseek.com → API Keys
+# AI_PROVIDER = 'groq'
+#   → usa el SDK nativo de Groq (api.groq.com). Cuotas gratuitas más
+#     limitadas en tokens/día para llama-3.3-70b-versatile.
 #
-# AI_PROVIDER = 'groq'  →  fallback al comportamiento anterior
-#   • Solo recomendado si no tienes clave DeepSeek disponible
+# AI_PROVIDER = cualquier otro valor (ej: 'gemini', 'deepseek', 'openrouter')
+#   → usa un cliente GENÉRICO compatible con la librería `openai`, apuntando
+#     a AI_BASE_URL con la clave AI_API_KEY y el modelo AI_MODEL.
+#     El código en module_ai_waiter.py NO está acoplado a ningún proveedor
+#     específico — funciona con cualquiera que exponga un endpoint
+#     /chat/completions compatible (DeepSeek, Google Gemini, OpenRouter, etc).
+#     Para cambiar de proveedor en el futuro: solo se editan estas 3
+#     variables en el .env, sin tocar código.
 #
-# NOTA: La transcripción de VOZ (Whisper) SIEMPRE usa Groq — tiene
-#       cuota de audio separada (100 min/día gratis) que NO comparte
-#       tokens con el chat. Groq sigue siendo necesario para la voz.
+# PROVEEDOR ACTIVO (desde julio 2026): Google Gemini — gemini-2.5-flash,
+# vía su endpoint OpenAI-compatible. Free tier: ~1500 solicitudes/día,
+# sin tarjeta de crédito. Motivo del cambio: Groq (llama-3.3-70b-versatile)
+# agotaba su cupo de 100,000 tokens/día en 2-3 pedidos; OpenRouter con
+# modelo gratuito compartido (Gemma) sufría rate-limits constantes.
+# Ver INTEGRACIONES.md para el historial de proveedores.
+#
+# NOTA IMPORTANTE: La transcripción de VOZ (Whisper) SIEMPRE usa Groq —
+#       tiene cuota de audio separada (100 min/día gratis) que NO comparte
+#       tokens con el chat. GROQ_API_KEY sigue siendo necesaria para la
+#       voz sin importar qué proveedor de chat esté activo en AI_PROVIDER.
 # ─────────────────────────────────────────────
-AI_PROVIDER = os.getenv('AI_PROVIDER', 'deepseek')
+AI_PROVIDER  = os.getenv('AI_PROVIDER', 'gemini')
 
-# DeepSeek — clave en https://platform.deepseek.com
-DEEPSEEK_API_KEY  = os.getenv('DEEPSEEK_API_KEY')
-DEEPSEEK_BASE_URL = os.getenv('DEEPSEEK_BASE_URL', "https://api.deepseek.com")
-DEEPSEEK_MODEL    = os.getenv('DEEPSEEK_MODEL', 'deepseek-chat')   # DeepSeek-V3
+# Cliente genérico compatible con OpenAI — usado cuando AI_PROVIDER != 'groq'
+AI_API_KEY   = os.getenv('AI_API_KEY')
+AI_BASE_URL  = os.getenv('AI_BASE_URL', "https://generativelanguage.googleapis.com/v1beta/openai/")
+AI_MODEL     = os.getenv('AI_MODEL', 'gemini-2.5-flash')
 
-# Groq — fallback para chat y permanente para Whisper
+# Groq — modelo de fallback opcional para chat, y modelo fijo para Whisper (voz)
 GROQ_MODEL = os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')
 
 # Tiempos de espera (en segundos)

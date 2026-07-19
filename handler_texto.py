@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
+from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton, InputMediaPhoto
 from telegram.ext import ContextTypes
 
 from config import ADMIN_CHAT_ID, PAGO_ESPERA_INICIAL
@@ -22,7 +22,8 @@ from modules.module_cart import (get_carrito, get_total, get_resumen_carrito,
                                   agregar_item,
                                   parsear_confirmaciones_ia, sincronizar_carrito_desde_ia,
                                   parsear_resumen_y_construir_carrito,
-                                  get_contexto_para_ia)
+                                  get_contexto_para_ia, get_items_pendientes,
+                                  parsear_remociones_ia, procesar_remociones_carrito)
 from modules.module_security import (check_rate_limit, log_accion,
                                       msg_spam_bloqueado)
 from modules.module_admin import handle_admin_mensaje
@@ -39,6 +40,7 @@ from modules.module_marketing import (
     get_contexto_promo_para_ia,
     get_promo_y_descuento_para_carrito,
     get_promo_nxm_info,
+    formatear_total_con_promo,
 )
 
 from flow_manager import (
@@ -51,7 +53,7 @@ from flow_manager import (
     MSG_PEDIR_DIR_FACTURACION, MSG_PEDIR_TELEFONO, MSG_PEDIR_CORREO,
     MSG_PEDIR_DIR_ENTREGA,
     nueva_sesion, _guardar_sesion_bd, _restaurar_sesion_si_necesario,
-    detectar_imagen, detectar_imagen_categoria, _send_safe,
+    detectar_imagen, resolver_ruta_imagen, _send_safe,
     teclado_confirmar_pago, teclado_acepto_pedido, teclado_tipo_servicio,
     teclado_metodo_pago_bar, teclado_confirmar_facturacion,
     recordatorio_comprobante, enviar_orden_admin_despacho,
@@ -122,6 +124,192 @@ _FRASES_CASH_EN_BAR = [
     "paso al bar", "voy al bar", "mejor en el bar",
     "al contado", "pago en caja",
 ]
+
+
+# ─────────────────────────────────────────────
+# CARRUSEL DE IMÁGENES POR CATEGORÍA
+# ─────────────────────────────────────────────
+#
+# _CARRUSEL_CONFIG: (imagen, caption_Markdown) por cada foto del carrusel.
+# Precios actualizados según hoja de costos v2 (2025).
+# Carpeta: MEDIA_PATH (media/menu_images/).
+
+_CARRUSEL_CONFIG: dict[str, list[tuple[str, str]]] = {
+    # ── 7 Cócteles ──────────────────────────────────────────────────────
+    "coctel": [
+        ("coctel_margarita.jpg",
+         "🍸 *Margarita* $4.00\nTequila + licor de naranja + limón + sal ahumada"),
+        ("coctel_mojito.jpg",
+         "🌿 *Mojito Cubano* $4.00\nRon blanco + menta + jarabe + agua mineral + limón"),
+        ("coctel_daiquiri.jpg",
+         "🍋 *Daiquiri* $4.00\nRon blanco + limón + jarabe de goma"),
+        ("coctel_laguna_azul.jpg",
+         "💙 *Laguna Azul* $4.50\nVodka + licor de naranja azul + limón + agua gasificada"),
+        ("coctel_pina_colada.jpg",
+         "🥥 *Piña Colada* $4.50\nRon blanco + piña + crema de coco + leche condensada"),
+        ("coctel_orgasmo.jpg",
+         "🔥 *Orgasmo* $5.00\nVodka + licor de café + crema de whisky + café + leche condensada"),
+        ("coctel_saltamontes.jpg",
+         "🌱 *Saltamontes* $5.00\nVodka + licor de menta + licor de cacao + crema de leche"),
+    ],
+    # ── Micheladas — precios actualizados ───────────────────────────────
+    "michelada": [
+        ("michelada_tradicional.jpg",
+         "🍺 *Michelada Tradicional*\nPequeña $3.00  |  Grande $5.00\n"
+         "Cerveza + mango + grosella + ciruela + maracuyá"),
+        ("michelada_sin_alcohol.jpg",
+         "🍺 *Michelada Sin Alcohol* $2.50\nSin cerveza — base power + cola + limón"),
+        ("michelada_rusa.jpg",
+         "🌟 *Michelada Rusa* $4.00\nBase especial + naranja + vodka"),
+        ("michelada_glacial.jpg",
+         "🌟 *Michelada Glacial* $4.00\nBase especial + naranja + menta"),
+        ("michelada_luna_azul.jpg",
+         "🌟 *Michelada Luna Azul* $4.00\nBase especial + maracuyá + curaçao azul"),
+        ("michelada_luna_morada.jpg",
+         "🌟 *Michelada Luna Morada* $4.00\nBase especial + maracuyá + uva + tequila"),
+    ],
+    # ── Granizados — precio pequeño actualizado a $1.75 ─────────────────
+    "granizado": [
+        ("granizado_coco.jpg",      "❄️ *Granizado de Coco*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_fresa.jpg",     "❄️ *Granizado de Fresa*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_mango.jpg",     "❄️ *Granizado de Mango*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_piña.jpg",      "❄️ *Granizado de Piña*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_maracuya.jpg",  "❄️ *Granizado de Maracuyá*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_mora.jpg",      "❄️ *Granizado de Mora*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_guanabana.jpg", "❄️ *Granizado de Guanábana*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_cafe.jpg",      "❄️ *Granizado de Café*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_chocolate.jpg", "❄️ *Granizado de Chocolate*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+        ("granizado_tamarindo.jpg", "❄️ *Granizado de Tamarindo*\n10oz $1.75  |  12oz $2.00  |  14oz $2.50"),
+    ],
+    "jugo": [
+        ("Jugo.JPG",
+         "🥤 *Jugos Naturales* $1.25 c/u — 14oz\n"
+         "Fresa • Mango • Piña • Maracuyá • Mora • Guanábana • Naranjilla"),
+    ],
+    # ── Batidos — solo con leche (yogurt eliminado) ──────────────────────
+    "batido": [
+        ("Batido.JPG",
+         "🥛 *Batidos con Leche* $1.50 c/u — 14oz\n"
+         "Fresa • Mango • Piña • Mora • Guanábana • Mamey • Aguacate • Oreo • Guineo • Melón"),
+    ],
+    # ── Empanadas — precios actualizados (Carne eliminada) ──────────────
+    # Cada empanada tiene su propia foto (antes usaban 1 sola genérica
+    # "empanada.jpg" y el carrusel real de 4 fotos nunca se mostraba).
+    "empanada": [
+        ("empanada_hawaiana.jpg",
+         "🥟 *Empanada Hawaiana* $1.00\nEmpanada estilo hawaiano"),
+        ("empanada_queso.jpg",
+         "🥟 *Empanada de Queso* $0.75\nRellena de queso"),
+        ("empanada_verde_guariche.jpg",
+         "🥟 *Empanada de Verde de Guariche* $0.75\nEmpanada artesanal de verde rellena de guariche"),
+        ("empanada_verde_pollo.jpg",
+         "🥟 *Empanada de Verde de Pollo* $0.75\nEmpanada artesanal de verde rellena de pollo"),
+    ],
+    # ── Tostadas — Mixta actualizada a $1.25 ────────────────────────────
+    "tostada": [
+        ("Tostada.jpg",
+         "🍞 *Tostadas*\nJamón $0.75  |  Queso $0.75  |  Mixta $1.25"),
+    ],
+    "bebida_caliente": [
+        ("Taza_cafe.png",       "☕ *Café Caliente* $0.75"),
+        ("Taza_chocolate.jpg",  "☕ *Chocolate Caliente* $0.75"),
+        ("taza_te.jpg",         "☕ *Té Caliente* $0.75"),
+    ],
+}
+
+# Palabras clave en el texto del cliente → categoría del carrusel
+_PALABRAS_CARRUSEL: list[tuple[list[str], str]] = [
+    (["coctel", "cóctel", "cocteles", "cócteles", "cocktail",
+      "trago", "tragos", "copa"],                              "coctel"),
+    (["michelada", "micheladas", "rusa", "glacial", "luna azul",
+      "luna morada", "sin alcohol", "tradicional"],            "michelada"),
+    (["granizado", "granizados"],                              "granizado"),
+    (["jugo natural", "jugos naturales", "jugo", "jugos"],     "jugo"),
+    (["batido", "batidos", "con leche"],                       "batido"),
+    (["empanada", "empanadas"],                                "empanada"),
+    (["tostada", "tostadas"],                                  "tostada"),
+    (["café", "cafe", "chocolate caliente", "té", "te caliente",
+      "bebida caliente", "caliente"],                          "bebida_caliente"),
+]
+
+
+def _detectar_categoria_carrusel(texto: str, respuesta_ia: str) -> str | None:
+    """
+    Retorna la clave de categoría para enviar el carrusel, o None.
+    Se activa SOLO si la IA respondió con un menú (≥2 precios en la respuesta)
+    y el texto del cliente menciona esa categoría.
+
+    FIX (2026-07-05): antes esto se disparaba en CUALQUIER mensaje que
+    mencionara la categoría, incluso a mitad de un pedido. Ejemplo real:
+    cliente escribe "Dame 2 granizados de mango" → la IA responde
+    preguntando el tamaño con 3 precios ("Pequeño $1.50 | Mediano $2.00 |
+    Grande $2.50") → como el texto del cliente contiene "granizados" y la
+    respuesta tiene ≥2 precios, el carrusel se reenviaba de nuevo aunque
+    el cliente ya estaba ordenando, no pidiendo ver el menú.
+
+    Ahora se excluye cualquier mensaje que contenga un número (cantidad),
+    ya que un pedido real casi siempre especifica cantidad ("2 granizados",
+    "3 empanadas"), mientras que pedir ver el menú de una categoría
+    normalmente no lleva números ("menú granizados", "quiero ver los
+    granizados").
+    """
+    if len(re.findall(r'\$\d+[\.,]\d+', respuesta_ia)) < 2:
+        return None
+    texto_norm = texto.lower().strip()
+    if re.search(r'\d', texto_norm):
+        return None
+    for keywords, categoria in _PALABRAS_CARRUSEL:
+        if any(k in texto_norm for k in keywords):
+            return categoria
+    return None
+
+
+async def _enviar_carrusel(update, context, categoria: str) -> None:
+    """
+    Envía un carrusel deslizable de fotos para la categoría indicada.
+    Una imagen → reply_photo con caption.
+    Varias imágenes → send_media_group (deslizable, máx 10 por grupo).
+
+    Usa resolver_ruta_imagen() (flow_manager.py) para tolerar archivos
+    subidos con extensión distinta a la configurada aquí (ej: .jpeg en vez
+    de .jpg) — antes esto hacía que la imagen simplemente no se enviara.
+    """
+    config = _CARRUSEL_CONFIG.get(categoria, [])
+    if not config:
+        logger.debug(f"[CARRUSEL] Sin config para: {categoria}")
+        return
+
+    medias: list[InputMediaPhoto] = []
+    for img_file, caption in config:
+        ruta = resolver_ruta_imagen(img_file)
+        if ruta:
+            with open(ruta, 'rb') as fh:
+                medias.append(InputMediaPhoto(
+                    media=fh.read(),
+                    caption=caption,
+                    parse_mode='Markdown'
+                ))
+        else:
+            logger.warning(f"[CARRUSEL] Imagen no encontrada (ni variantes de extensión): {img_file}")
+
+    if not medias:
+        logger.warning(f"[CARRUSEL] Sin imágenes válidas para: {categoria}")
+        return
+
+    if len(medias) == 1:
+        ruta = resolver_ruta_imagen(config[0][0])
+        with open(ruta, 'rb') as fh:
+            await update.message.reply_photo(
+                photo=fh, caption=config[0][1], parse_mode='Markdown'
+            )
+    else:
+        for i in range(0, len(medias), 10):
+            await context.bot.send_media_group(
+                chat_id=update.effective_chat.id,
+                media=medias[i:i + 10]
+            )
+
+    logger.info(f"[CARRUSEL] Enviado: {categoria} ({len(medias)} foto(s))")
 
 
 # ─────────────────────────────────────────────
@@ -236,33 +424,66 @@ def _auto_agregar_items_nxm(telegram_id: str, respuesta: str) -> str:
     return respuesta
 
 
+def _insertar_bloque_total(respuesta: str, bloque: str) -> str:
+    """
+    Inserta el bloque de total ya calculado (fuente de verdad: el carrito
+    real) en la posición correcta dentro del texto del resumen.
+
+    Usado por _forzar_formato_promo_en_resumen() DESPUÉS de eliminar
+    cualquier línea de "Total" que la IA haya escrito (ver comentario ahí).
+
+    Orden de preferencia para el punto de inserción:
+      1. Justo después del último separador "---" — es donde el template
+         de ai_prompt.py espera la línea de total (header / --- / items /
+         --- / total). Solo se usa si el texto tiene AL MENOS 2
+         separadores "---" (si solo tiene 1, ese "---" es el que sigue al
+         encabezado "RESUMEN DE TU PEDIDO", no el de antes del total).
+      2. Justo antes de "¿Todo correcto?" — variante sin separador final
+         bien formado.
+      3. Al final del texto — último recurso.
+    """
+    if respuesta.count("---") >= 2:
+        pos = respuesta.rfind("---") + 3
+        return respuesta[:pos].rstrip() + "\n" + bloque + "\n" + respuesta[pos:].lstrip("\n")
+    if "¿Todo correcto?" in respuesta:
+        return respuesta.replace("¿Todo correcto?", f"{bloque}\n\n¿Todo correcto?", 1)
+    return respuesta.rstrip() + "\n" + bloque
+
+
 def _forzar_formato_promo_en_resumen(telegram_id: str, respuesta: str) -> str:
     """
-    Garantiza el formato correcto de 3 líneas para el descuento de promo
-    en el RESUMEN FINAL (v2.4 — con auto-completado NxM).
+    Garantiza el formato correcto del bloque de total en el RESUMEN FINAL
+    (v2.5 — limpieza robusta de la línea de Total, con o sin descuento).
 
-    NUEVO v2.4:
+    NUEVO v2.4 (mantenido):
         Antes de calcular el descuento, llama a _auto_agregar_items_nxm().
         Si el carrito tiene exactamente cant_paga ítems de la categoría NxM
         (sin el ítem gratis), lo agrega automáticamente al carrito y al texto.
-        Esto garantiza que la promo NxM se active aunque la IA haya generado
-        el resumen sin el ítem gratis (caso "nada más" con 3 micheladas).
 
-    FORMATO OBLIGATORIO cuando hay promo activa:
-        💰 Total del Pedido: $16.50 | ⏱ Tiempo: ~15 min
-        💸 Descuento Promo del día: -$3.50
-        ✅ Total con descuento: $13.00
+    CORRECCIÓN v2.5 (2026-07-09) — línea de Total rota o huérfana:
+        BUG EN PRODUCCIÓN: con el proveedor Gemini, la IA a veces genera la
+        línea de total SIN el emoji 💰 y/o SIN el monto ("Total: $" vacío,
+        en vez de "💰 Total: $4.00 | ⏱ Tiempo: ~10 min"). El código anterior
+        solo sabía reemplazar la línea si encontraba el patrón exacto
+        "💰...$...", así que en ese caso la línea rota "Total: $" quedaba
+        huérfana en el mensaje final, seguida de las líneas de descuento
+        agregadas por el fallback — resultado visible: "Total: $" sin
+        número, luego "Total del Pedido: $4.00" duplicado.
 
-    CAMBIO CRÍTICO v2.3 (mantenido):
-        SIEMPRE recalcula desde get_total() — nunca confía en lo que la IA calculó.
+        FIX GENERAL: ahora se detecta y elimina CUALQUIER variante de línea
+        de total que la IA haya escrito (con o sin 💰, con o sin "del
+        Pedido", con o sin monto) usando un patrón único, vía
+        _insertar_bloque_total(). El total SIEMPRE se recalcula desde
+        get_total(telegram_id) — nunca se confía en el número que escribió
+        la IA — y se inserta en la posición correcta del texto.
 
-    TAMBIÉN corrige el bug NxM:
-        Elimina líneas "• 1x Producto — $0.00 (gratis por promo)" que la IA
-        a veces genera. El ítem gratis se refleja solo en la línea de descuento.
+    SIEMPRE recalcula desde get_total() — nunca confía en lo que la IA
+    calculó, tanto si hay descuento activo como si no.
 
-    Si NO hay descuento activo: limpia líneas de promo espurias y devuelve.
+    También corrige el bug NxM: elimina líneas "• 1x Producto — $0.00
+    (gratis por promo)" que la IA a veces genera. El ítem gratis se
+    refleja solo en la línea de descuento.
     """
-    # ── NUEVO v2.4: auto-completar ítems gratis NxM antes de calcular ──
     respuesta = _auto_agregar_items_nxm(telegram_id, respuesta)
 
     carrito_actual = get_carrito(telegram_id)
@@ -272,62 +493,50 @@ def _forzar_formato_promo_en_resumen(telegram_id: str, respuesta: str) -> str:
         logger.warning(f"[PROMO-FORMAT] Error calculando descuento: {e}")
         descuento_promo = 0.0
 
-    # ── Sin descuento: limpiar residuos de promo que la IA haya añadido ──
-    if descuento_promo <= 0:
-        respuesta = re.sub(r'\n?💡[^\n]*', '', respuesta)
-        respuesta = re.sub(r'\n?💸[^\n]*', '', respuesta)
-        respuesta = re.sub(r'\n?✅\s*Total con descuento[^\n]*', '', respuesta)
-        return respuesta.strip()
-
-    # ── CON DESCUENTO: recalcular SIEMPRE desde el carrito real ──────────
-    # NUNCA confiar en lo que la IA calculó (puede ser $0, doble descuento, etc.)
-
-    # Paso 1: limpiar TODAS las líneas de promo existentes (correctas o no)
+    # ── Limpiar residuos de promo/descuento que la IA haya podido escribir ──
+    # (correctos o no — siempre se recalculan desde el carrito real)
+    respuesta = re.sub(r'\n?💡[^\n]*', '', respuesta)
     respuesta = re.sub(r'\n?💸[^\n]*', '', respuesta)
     respuesta = re.sub(r'\n?✅\s*Total con descuento[^\n]*', '', respuesta)
-    respuesta = re.sub(r'\n?💡[^\n]*', '', respuesta)
-
-    # Paso 2: eliminar líneas de ítem con $0.00 (bug NxM — IA lista ítem gratis a $0)
-    # Ejemplo: "• 1x Michelada Rusa — $0.00 (gratis por promo)"
-    # El carrito ya tiene ese ítem al precio de catálogo, el descuento se muestra en totales.
+    # Bug NxM: líneas de ítem "gratis" a $0.00 — el ítem gratis ya vive en
+    # el carrito al precio de catálogo; el descuento se ve en el total.
     respuesta = re.sub(r'\n[•\-\*]\s*\d+[xX][^\n]*\$0\.00[^\n]*', '', respuesta)
 
-    # Paso 3: total real desde el carrito (fuente de verdad, no el texto de la IA)
+    # ── Extraer y eliminar la línea de "Total" que haya escrito la IA ──────
+    # Tolerante a: "💰 Total: $4.00 | ⏱ Tiempo: ~10 min", "Total: $4.00",
+    # "Total del Pedido: $4.00", o la variante rota "Total: $" (sin monto).
+    patron_total = re.compile(
+        r'\n?(?:💰\s*)?Total(?:\s+del\s+[Pp]edido)?\s*:\s*\$\s*[\d.,]*\s*(\|[^\n]*)?',
+        re.IGNORECASE
+    )
+    m_total = patron_total.search(respuesta)
+    resto_tiempo = (m_total.group(1) or '').strip() if m_total else ''
+    respuesta = patron_total.sub('', respuesta)
+
     total_real = get_total(telegram_id)
+
+    # ── Sin descuento activo — solo mostrar el total real, sin líneas extra ──
+    if descuento_promo <= 0:
+        linea_total = f"💰 Total: ${total_real:.2f}"
+        if resto_tiempo:
+            linea_total += f" {resto_tiempo}"
+        respuesta = _insertar_bloque_total(respuesta, linea_total)
+        return respuesta.strip()
+
+    # ── Con descuento activo — bloque de 3 líneas ──────────────────────────
     total_con_descuento = max(round(total_real - descuento_promo, 2), 0.0)
+    nuevas_lineas = (
+        f"💰 Total del Pedido: ${total_real:.2f}"
+        + (f" {resto_tiempo}" if resto_tiempo else "") + "\n"
+        f"💸 Descuento Promo del día: -${descuento_promo:.2f}\n"
+        f"✅ Total con descuento: ${total_con_descuento:.2f}"
+    )
+    respuesta = _insertar_bloque_total(respuesta, nuevas_lineas)
 
-    # Paso 4: localizar línea 💰 y reemplazarla con las 3 líneas correctas
-    patron = re.compile(r'(💰[^\n$]*\$)([\d.]+)([^\n]*)', re.IGNORECASE)
-    m = patron.search(respuesta)
-
-    if m:
-        resto_linea = m.group(3)    # " | ⏱ Tiempo: ~15 min"
-        nuevas_lineas = (
-            f"💰 Total del Pedido: ${total_real:.2f}{resto_linea}\n"
-            f"💸 Descuento Promo del día: -${descuento_promo:.2f}\n"
-            f"✅ Total con descuento: ${total_con_descuento:.2f}"
-        )
-        respuesta = patron.sub(nuevas_lineas, respuesta, count=1)
-        logger.info(
-            f"[PROMO-FORMAT] {telegram_id}: "
-            f"${total_real:.2f} - ${descuento_promo:.2f} = ${total_con_descuento:.2f}"
-        )
-    else:
-        # Fallback: no hay línea 💰 en el texto → agregar antes de "¿Todo correcto?"
-        lineas = (
-            f"\n💰 Total del Pedido: ${total_real:.2f}\n"
-            f"💸 Descuento Promo del día: -${descuento_promo:.2f}\n"
-            f"✅ Total con descuento: ${total_con_descuento:.2f}"
-        )
-        if "¿Todo correcto?" in respuesta:
-            respuesta = respuesta.replace("¿Todo correcto?",
-                                          f"{lineas}\n¿Todo correcto?", 1)
-        else:
-            respuesta = respuesta.rstrip() + lineas
-        logger.warning(
-            f"[PROMO-FORMAT] Línea 💰 no hallada para {telegram_id}. "
-            f"Añadidas líneas de descuento al final."
-        )
+    logger.info(
+        f"[PROMO-FORMAT] {telegram_id}: "
+        f"${total_real:.2f} - ${descuento_promo:.2f} = ${total_con_descuento:.2f}"
+    )
 
     return respuesta
 
@@ -1043,6 +1252,19 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                 or generar_numero_orden())
         pedidos_tmp.setdefault(telegram_id, {})["numero"] = numero_orden_resumen
 
+        # ── Procesar remociones/reemplazos ANTES de todo lo demás ──────────
+        # Si el cliente pidió un cambio ("cambia mi pedido a la promo") y la
+        # IA generó "Quité..." + "Listo!..." + el RESUMEN en el MISMO turno,
+        # este bloque nunca llega al paso normal de sincronización más abajo
+        # (ese código hace return antes). parsear_resumen_y_construir_carrito()
+        # reconstruye el carrito desde el texto del resumen y normalmente ya
+        # queda correcto solo con eso, PERO si el parseo del resumen falla
+        # (parseo_ok=False), el fallback usa get_resumen_carrito() sobre el
+        # carrito ACTUAL — que seguiría con el ítem viejo si no se procesa
+        # la remoción aquí también. Llamada idempotente: si no hay "Quité"
+        # en el texto, no hace nada.
+        procesar_remociones_carrito(telegram_id, parsear_remociones_ia(respuesta))
+
         # ── FIX: limpiar texto de despedida que la IA incluye ANTES del resumen ──
         # Ejemplo: "¡Hasta luego José Luis!\n\nRESUMEN DE TU PEDIDO..."
         # "hasta luego" no estaba en PALABRAS_DESPEDIDA_IA, así que no se truncaba.
@@ -1081,9 +1303,128 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     logger.info(f"[RESUMEN] Truncado patron extra: '{_patron_extra[:30]}'")
                     break
 
-        parsear_resumen_y_construir_carrito(telegram_id, respuesta)
+        # ── FIX (2026-07-16): NO reconstruir el carrito desde el texto del
+        # RESUMEN si ya existe un carrito válido acumulado turno a turno.
+        #
+        # BUG REAL EN PRODUCCIÓN: cliente pidió "2 jugos" (1x Fresa + 1x
+        # Piña, confirmados correctamente UNO A UNO durante la conversación
+        # — el carrito incremental ya tenía las cantidades correctas antes
+        # de llegar a este punto). Al decir "Nada más", la IA (gpt-oss-120b)
+        # generó el RESUMEN DE TU PEDIDO con las cantidades DUPLICADAS
+        # ("2x Jugo Natural (Fresa)", "2x Jugo Natural (Piña)" en vez de 1x
+        # cada uno) — un error de aritmética del modelo, agravado porque
+        # esa respuesta tuvo que reintentarse por corte de longitud
+        # (finish_reason='length').
+        #
+        # parsear_resumen_y_construir_carrito() BORRA el carrito completo
+        # y lo reconstruye confiando ciegamente en las cantidades del texto
+        # de la IA — así que el error del modelo terminó duplicando los
+        # ítems en el carrito REAL, no solo en el texto mostrado. El fix
+        # anterior (2026-07-13) solo protegía los MONTOS por línea del
+        # texto mostrado al cliente, pero esta reconstrucción ocurre ANTES
+        # y sigue basando las CANTIDADES en lo que escribió la IA.
+        #
+        # FIX GENERAL: si el carrito acumulado turno a turno (fuente de
+        # verdad incremental — ver sincronizar_carrito_desde_ia(), llamada
+        # en cada turno normal más abajo) YA tiene ítems, NO se reconstruye
+        # desde el texto del RESUMEN — se usa tal cual. Solo se recurre a
+        # parsear_resumen_y_construir_carrito() como último recurso cuando
+        # el carrito está vacío (ej. tras un reinicio del bot o alguna
+        # falla real en la sincronización turno a turno).
+        if not carrito_vacio(telegram_id):
+            parseo_ok = True
+            logger.debug(
+                f"[RESUMEN] Carrito ya acumulado turno a turno para "
+                f"{telegram_id} — se omite la reconstrucción desde el "
+                f"texto de la IA (evita duplicar cantidades)."
+            )
+        else:
+            parseo_ok = parsear_resumen_y_construir_carrito(telegram_id, respuesta)
 
-        # Aplicar formato correcto de 3 líneas con descuento calculado
+        # ── RED DE SEGURIDAD: bloquear el resumen si hay ítems pendientes ──
+        # ai_prompt.py instruye a la IA a NO generar el resumen con ⚠️
+        # pendientes (sabor/tamaño de granizado, jugo o batido), pero el
+        # modelo puede ignorarlo — visto en producción 2026-07-14 con Groq
+        # Scout: un batido quedó sin sabor y aun así se generó el resumen,
+        # dejando el pedido ambiguo hasta caja/cocina. Esta verificación NO
+        # depende de que la IA obedezca la regla del prompt: relee el
+        # carrito real (ya reconstruido por parsear_resumen_y_construir_
+        # carrito() arriba) y, si algo falta, descarta el resumen de la IA
+        # por completo y pide el dato directamente, sin avanzar el estado.
+        _pendientes = get_items_pendientes(telegram_id)
+        if _pendientes:
+            _lineas_pend = []
+            for _p in _pendientes:
+                _falta = []
+                if _p["tamano_pendiente"]:
+                    _falta.append("tamaño")
+                if _p["sabor_pendiente"]:
+                    _falta.append("sabor")
+                _lineas_pend.append(f"• {_p['nombre']}: falta {' y '.join(_falta)}")
+            _msg_pendiente = (
+                "Antes de armar tu resumen final necesito completar esto:\n\n"
+                + "\n".join(_lineas_pend) +
+                "\n\n¿Me confirmas para continuar? 😊"
+            )
+            logger.warning(
+                f"[RESUMEN-GUARD] Bloqueado resumen con ítems pendientes "
+                f"para {telegram_id}: {_pendientes}"
+            )
+            await update.message.reply_text(_msg_pendiente)
+            log_mensaje(telegram_id, _msg_pendiente, es_bot=True)
+            _guardar_sesion_bd(telegram_id)
+            return
+
+        # ── FIX (2026-07-09, ampliado 2026-07-13): confiar SOLO en el carrito
+        # real para los montos mostrados — nunca en el texto de la IA ──────────
+        #
+        # BUG ORIGINAL (2026-07-09): la IA a veces genera un resumen que solo
+        # lista 1 de varios ítems confirmados, o sin el "— $X.XX" reconocible,
+        # y parsear_resumen_y_construir_carrito() no encuentra nada parseable
+        # (devuelve False). El fix original solo reconstruía el resumen desde
+        # el carrito real en ESE caso (parseo_ok=False).
+        #
+        # BUG NUEVO (2026-07-13, visto con GLM-4.7-Flash): el parseo puede
+        # tener ÉXITO (encuentra cantidad + nombre correctos por línea) pero el
+        # MONTO que la IA escribió en esa misma línea puede estar mal —
+        # ejemplo real: "2x Empanada de Verde de Guariche — $3.00" cuando el
+        # precio real es $0.75 c/u = $1.50. parsear_resumen_y_construir_carrito()
+        # IGNORA ese monto al reconstruir el carrito (usa el precio real del
+        # catálogo), así que el TOTAL final salía bien ($9.50) — pero como el
+        # bloque de ítems nunca se regeneraba cuando parseo_ok=True, la línea
+        # con el monto INVENTADO por la IA se le mostraba igual al cliente,
+        # generando una discrepancia visible entre la línea y el total.
+        #
+        # FIX GENERAL: si el carrito quedó con ítems (sin importar si el
+        # parseo tuvo éxito o no), el bloque de ítems SIEMPRE se regenera desde
+        # get_resumen_carrito() — que calcula cada subtotal desde el precio
+        # real del catálogo — en vez de confiar en cualquier número que haya
+        # escrito la IA. Esto es independiente del proveedor de IA: cualquier
+        # modelo puede fallar una multiplicación simple algún día.
+        if not carrito_vacio(telegram_id):
+            respuesta = (
+                get_resumen_carrito(telegram_id, numero_orden_resumen)
+                + "\n\n¿Todo correcto? Confirma tu pedido con el botón de abajo. 👇"
+            )
+            if not parseo_ok:
+                logger.warning(
+                    f"[RESUMEN] Texto de IA sin ítems parseables — reconstruyendo "
+                    f"desde el carrito real para {telegram_id}."
+                )
+            else:
+                logger.debug(
+                    f"[RESUMEN] Bloque de ítems regenerado desde el carrito real "
+                    f"para {telegram_id} (montos de la IA descartados por seguridad)."
+                )
+        elif not parseo_ok:
+            logger.warning(
+                f"[RESUMEN] Texto de IA sin ítems parseables y carrito vacío "
+                f"para {telegram_id} — se muestra el texto de la IA tal cual."
+            )
+
+        # Aplicar formato correcto de totales (con o sin descuento) —
+        # siempre recalculado desde el carrito real, nunca desde el texto
+        # de la IA.
         respuesta = _forzar_formato_promo_en_resumen(telegram_id, respuesta)
 
         estados[telegram_id] = "esperando_confirmacion_pedido"
@@ -1140,7 +1481,52 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 estado="esperando_confirmacion_pedido"
             )
             if "RESUMEN DE TU PEDIDO" in respuesta_resumen.upper():
-                parsear_resumen_y_construir_carrito(telegram_id, respuesta_resumen)
+                parseo_ok_sn = parsear_resumen_y_construir_carrito(telegram_id, respuesta_resumen)
+
+                # Misma red de seguridad que el RESUMEN FINAL normal — ver
+                # comentario detallado ahí. Si el resumen regenerado sigue
+                # teniendo ítems pendientes, no lo mostramos; pedimos el
+                # dato directamente en vez de dejar avanzar un pedido
+                # ambiguo.
+                _pendientes_sn = get_items_pendientes(telegram_id)
+                if _pendientes_sn:
+                    _lineas_pend_sn = []
+                    for _p in _pendientes_sn:
+                        _falta = []
+                        if _p["tamano_pendiente"]:
+                            _falta.append("tamaño")
+                        if _p["sabor_pendiente"]:
+                            _falta.append("sabor")
+                        _lineas_pend_sn.append(f"• {_p['nombre']}: falta {' y '.join(_falta)}")
+                    _msg_pendiente_sn = (
+                        "Antes de armar tu resumen final necesito completar esto:\n\n"
+                        + "\n".join(_lineas_pend_sn) +
+                        "\n\n¿Me confirmas para continuar? 😊"
+                    )
+                    logger.warning(
+                        f"[RESUMEN-GUARD][SAFETY NET] Bloqueado resumen con "
+                        f"ítems pendientes para {telegram_id}: {_pendientes_sn}"
+                    )
+                    await update.message.reply_text(_msg_pendiente_sn)
+                    log_mensaje(telegram_id, _msg_pendiente_sn, es_bot=True)
+                    _guardar_sesion_bd(telegram_id)
+                    return
+
+                # Mismo criterio que en el RESUMEN FINAL normal: si el
+                # carrito quedó con ítems, el bloque de ítems SIEMPRE se
+                # regenera desde get_resumen_carrito() — nunca se confía en
+                # los montos por línea que haya escrito la IA, tenga o no
+                # éxito el parseo. Ver comentario detallado más arriba.
+                if not carrito_vacio(telegram_id):
+                    respuesta_resumen = (
+                        get_resumen_carrito(telegram_id, numero_orden_sn)
+                        + "\n\n¿Todo correcto? Confirma tu pedido con el botón de abajo. 👇"
+                    )
+                    if not parseo_ok_sn:
+                        logger.warning(
+                            f"[SAFETY NET] Resumen regenerado sin ítems parseables — "
+                            f"reconstruyendo desde el carrito real para {telegram_id}."
+                        )
                 respuesta_resumen = _forzar_formato_promo_en_resumen(
                     telegram_id, respuesta_resumen)
                 estados[telegram_id] = "esperando_confirmacion_pedido"
@@ -1160,6 +1546,14 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # ── Sincronizar carrito ───────────────────────────────────────────────
     _hay_confirmacion = False   # True si la IA confirmó ítems en este turno
     if estado_actual not in _ESTADOS_SIN_SYNC:
+        # Procesar remociones/reemplazos ANTES de agregar — ver ai_prompt.py
+        # "REGLA DE CAMBIO / REEMPLAZO DE ÍTEMS". Sin este paso, un cambio
+        # como "cambia mi pedido a la promo" deja tanto el ítem viejo como
+        # el nuevo en el carrito (bug real: 2x Grande + 2x Pequeña juntas).
+        _remociones = parsear_remociones_ia(respuesta)
+        if _remociones:
+            procesar_remociones_carrito(telegram_id, _remociones)
+
         _confirmaciones = parsear_confirmaciones_ia(respuesta)
         if _confirmaciones:
             _hay_confirmacion = True
@@ -1216,16 +1610,21 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # 2. Si la IA mostró un listado de menú de categoría → imagen representativa.
     # Solo se envía UNA imagen por turno para no saturar el chat.
     ruta_imagen = detectar_imagen(texto)
-    if not ruta_imagen:
-        # Intentar imagen de categoría cuando la IA respondió con un menú
-        ruta_imagen = detectar_imagen_categoria(texto, respuesta)
     if ruta_imagen:
         try:
             with open(ruta_imagen, "rb") as img:
                 await update.message.reply_photo(photo=img)
             logger.info(f"[IMAGEN] Enviada: {ruta_imagen}")
         except Exception as e:
-            logger.error(f"[IMAGEN] Error al enviar: {e}")
+            logger.error(f"[IMAGEN] Error al enviar imagen: {e}")
+    elif estado_actual not in _ESTADOS_SIN_SYNC and estado_actual != "despedida":
+        # Carrusel de fotos cuando la IA muestra el menú de una categoría
+        categoria_carrusel = _detectar_categoria_carrusel(texto, respuesta)
+        if categoria_carrusel:
+            try:
+                await _enviar_carrusel(update, context, categoria_carrusel)
+            except Exception as e:
+                logger.error(f"[CARRUSEL] Error enviando '{categoria_carrusel}': {e}")
 
     # ═════════════════════════════════════════════════════════════════════
     # POST-IA
@@ -1263,10 +1662,17 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if metodo == "efectivo":
             pedidos_tmp[telegram_id]["metodo_pago"] = "efectivo"
-            total = get_total(telegram_id)
-            pedidos_tmp[telegram_id]["total"] = total
-            registrar_pago(numero_orden, "efectivo", total)
+            # ── FIX (2026-07-16): aplicar el descuento de promo también en
+            # el mensaje de pago en efectivo — antes solo transferencia/QR
+            # (handler_media.py) lo calculaba. Ver formatear_total_con_
+            # promo() en module_marketing.py para el detalle del bug.
+            carrito_actual = get_carrito(telegram_id)
+            total_bruto = get_total(telegram_id)
+            bloque_total, total_real = formatear_total_con_promo(carrito_actual, total_bruto)
+            pedidos_tmp[telegram_id]["total"] = total_real
+            registrar_pago(numero_orden, "efectivo", total_real)
             resumen = get_resumen_carrito(telegram_id, numero_orden)
+            resumen = re.sub(r'Total: \$[\d.,]+', bloque_total, resumen, count=1)
             await context.bot.send_message(
                 chat_id=ADMIN_CHAT_ID,
                 text=(f"💵 PAGO EN EFECTIVO\n━━━━━━━━━━━━━━━━━━━━━\n"

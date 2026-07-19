@@ -236,7 +236,17 @@ IMAGENES = {
     "chocolate":             "Taza_chocolate.jpg",
     "te caliente":           "taza_te.jpg",
     "te":                    "taza_te.jpg",
-    "empanada":              "empanada.jpg",
+    "empanada hawaiana":              "empanada_hawaiana.jpg",
+    "empanada de queso":              "empanada_queso.jpg",
+    "empanada queso":                 "empanada_queso.jpg",
+    "empanada de verde de guariche":  "empanada_verde_guariche.jpg",
+    "empanada verde de guariche":     "empanada_verde_guariche.jpg",
+    "verde de guariche":              "empanada_verde_guariche.jpg",
+    "guariche":                       "empanada_verde_guariche.jpg",
+    "empanada de verde de pollo":     "empanada_verde_pollo.jpg",
+    "empanada verde de pollo":        "empanada_verde_pollo.jpg",
+    "verde de pollo":                 "empanada_verde_pollo.jpg",
+    "empanada":                       "empanada_hawaiana.jpg",
     "tostada":               "Tostada.jpg",
 }
 PREGUNTAS_IMAGEN = [
@@ -252,6 +262,33 @@ PREGUNTAS_IMAGEN = [
 # UTILIDADES
 # ─────────────────────────────────────────────
 
+def resolver_ruta_imagen(nombre_archivo: str) -> str | None:
+    """
+    Devuelve la ruta completa del archivo en MEDIA_PATH, tolerando variaciones
+    de extensión (.jpg/.jpeg/.png, mayúsculas/minúsculas).
+
+    CORRECCIÓN GENERAL (2026-07-05): el nombre configurado en el código
+    (ej. 'coctel_margarita.jpg') puede no coincidir exactamente con la
+    extensión real del archivo subido por el administrador a
+    media/menu_images/ (ej. subió '.jpeg' en vez de '.jpg'). Antes esto
+    hacía que la imagen simplemente no se enviara — sin aviso claro más
+    allá de un log de advertencia. Ahora se prueban las variantes de
+    extensión más comunes antes de darlo por no encontrado.
+
+    Usado por detectar_imagen() (fotos de producto) y por
+    _enviar_carrusel() en handler_texto.py (carrusel por categoría).
+    """
+    ruta_exacta = MEDIA_PATH + nombre_archivo
+    if os.path.exists(ruta_exacta):
+        return ruta_exacta
+    base, _ext = os.path.splitext(nombre_archivo)
+    for ext in (".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG", ".Jpeg", ".Jpg"):
+        candidato = MEDIA_PATH + base + ext
+        if os.path.exists(candidato):
+            return candidato
+    return None
+
+
 def detectar_imagen(texto: str) -> str | None:
     """Devuelve ruta de imagen si el mensaje pregunta por un producto específico."""
     import re as _re
@@ -264,10 +301,10 @@ def detectar_imagen(texto: str) -> str | None:
         return None
     for clave in sorted(IMAGENES.keys(), key=lambda x: len(x), reverse=True):
         if clave in texto_norm:
-            ruta = MEDIA_PATH + IMAGENES[clave]
-            if os.path.exists(ruta):
+            ruta = resolver_ruta_imagen(IMAGENES[clave])
+            if ruta:
                 return ruta
-            logger.warning(f"[IMAGEN] Archivo no encontrado: {ruta}")
+            logger.warning(f"[IMAGEN] Archivo no encontrado (ni variantes de extensión): {IMAGENES[clave]}")
             return None
     return None
 

@@ -24,7 +24,8 @@ def calcular_tiempo_estimado(items: list) -> int:
     """Calcula tiempo total en minutos considerando preparación en paralelo"""
     conteos = {
         'michelada': 0, 'granizado': 0, 'jugo': 0,
-        'batido': 0, 'bebida_caliente': 0, 'empanada': 0, 'tostada': 0
+        'batido': 0, 'bebida_caliente': 0, 'empanada': 0,
+        'tostada': 0, 'coctel': 0,
     }
     for item in items:
         cat = item.get('categoria', '')
@@ -46,6 +47,8 @@ def calcular_tiempo_estimado(items: list) -> int:
         tiempos['empanada'] = 5 + (conteos['empanada'] - 1) * 2
     if conteos['tostada'] > 0:
         tiempos['tostada'] = 5 + (conteos['tostada'] - 1) * 3
+    if conteos['coctel'] > 0:
+        tiempos['coctel'] = 5 + (conteos['coctel'] - 1) * 4
 
     # Procesos en paralelo: el tiempo total es el MÁXIMO
     return max(tiempos.values()) if tiempos else 10

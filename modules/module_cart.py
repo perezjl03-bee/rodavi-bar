@@ -30,35 +30,57 @@ from modules.module_orders import calcular_tiempo_estimado
 _carritos = {}
 
 CATALOGO = [
+    # ── Micheladas ────────────────────────────────────────────────────────
+    # Especiales: precio actualizado a $4.00 | Grande: $5.00
     {"nombres": ["michelada tradicional grande", "tradicional grande"],
-     "precio": 4.50, "categoria": "michelada", "sabor": False},
+     "precio": 5.00, "categoria": "michelada", "sabor": False},
     {"nombres": ["michelada tradicional pequena", "michelada tradicional pequena",
                  "michelada tradicional", "tradicional"],
      "precio": 3.00, "categoria": "michelada", "sabor": False},
-    {"nombres": ["michelada rusa", "rusa"],              "precio": 3.50, "categoria": "michelada", "sabor": False},
-    {"nombres": ["michelada glacial", "glacial"],         "precio": 3.50, "categoria": "michelada", "sabor": False},
-    {"nombres": ["michelada luna azul", "luna azul"],     "precio": 3.50, "categoria": "michelada", "sabor": False},
-    {"nombres": ["michelada luna morada", "luna morada"], "precio": 3.50, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada rusa", "rusa"],              "precio": 4.00, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada glacial", "glacial"],         "precio": 4.00, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada luna azul", "luna azul"],     "precio": 4.00, "categoria": "michelada", "sabor": False},
+    {"nombres": ["michelada luna morada", "luna morada"], "precio": 4.00, "categoria": "michelada", "sabor": False},
     {"nombres": ["michelada sin alcohol", "sin alcohol"], "precio": 2.50, "categoria": "michelada", "sabor": False},
+    # ── Granizados — pequeño actualizado a $1.75 ──────────────────────────
     {"nombres": ["granizado pequeno", "granizado chico", "granizado"],
-     "precio": 1.50, "categoria": "granizado", "sabor": True},
+     "precio": 1.75, "categoria": "granizado", "sabor": True},
     {"nombres": ["granizado mediano"],                    "precio": 2.00, "categoria": "granizado", "sabor": True},
     {"nombres": ["granizado grande"],                     "precio": 2.50, "categoria": "granizado", "sabor": True},
+    # ── Jugos (sabores: Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Guineo, Melón)
     {"nombres": ["jugo natural", "jugo"],                 "precio": 1.25, "categoria": "jugo",     "sabor": True},
-    {"nombres": ["batido con yogurt", "batido yogurt"],   "precio": 1.50, "categoria": "batido",   "sabor": True},
+    # ── Batidos — SOLO CON LECHE (batido_yogurt eliminado) ────────────────
+    # Sabores: Fresa, Mango, Piña, Mora, Guanábana, Mamey, Aguacate, Oreo, Guineo, Melón
     {"nombres": ["batido con leche", "batido leche", "batido"],
      "precio": 1.50, "categoria": "batido", "sabor": True},
+    # ── Empanadas — Hawaiana $1.00 | Carne ELIMINADA (2026-07-05) ────────
     {"nombres": ["empanada hawaiana"],                    "precio": 1.00, "categoria": "empanada", "sabor": False},
-    {"nombres": ["empanada de pollo", "empanada pollo"],  "precio": 1.00, "categoria": "empanada", "sabor": False},
-    {"nombres": ["empanada de carne", "empanada carne"],  "precio": 1.00, "categoria": "empanada", "sabor": False},
+    {"nombres": ["empanada de verde de guariche", "verde guariche",
+                 "de guariche", "guariche", "verde de guariche"],
+                                                          "precio": 0.75, "categoria": "empanada", "sabor": False},
+    {"nombres": ["empanada de verde de pollo", "verde pollo",
+                 "de verde pollo", "verde de pollo"],     "precio": 0.75, "categoria": "empanada", "sabor": False},
     {"nombres": ["empanada de queso", "empanada queso"],  "precio": 0.75, "categoria": "empanada", "sabor": False},
+    # ── Tostadas — Mixta $1.25 (corregido 2026-07-05) ────────────────────
     {"nombres": ["tostada mixta", "mixta"],               "precio": 1.25, "categoria": "tostada",  "sabor": False},
     {"nombres": ["tostada de jamon", "tostada jamon", "jamon"],
      "precio": 0.75, "categoria": "tostada", "sabor": False},
     {"nombres": ["tostada de queso", "tostada queso"],    "precio": 0.75, "categoria": "tostada",  "sabor": False},
+    # ── Bebidas calientes ─────────────────────────────────────────────────
     {"nombres": ["chocolate caliente"],                   "precio": 0.75, "categoria": "bebida_caliente", "sabor": False},
     {"nombres": ["cafe caliente", "cafe"],                "precio": 0.75, "categoria": "bebida_caliente", "sabor": False},
     {"nombres": ["te caliente", "te"],                    "precio": 0.75, "categoria": "bebida_caliente", "sabor": False},
+    # ── Cócteles — nuevos ─────────────────────────────────────────────────
+    {"nombres": ["margarita"],                             "precio": 4.00, "categoria": "coctel", "sabor": False},
+    {"nombres": ["mojito cubano", "mojito"],               "precio": 4.00, "categoria": "coctel", "sabor": False},
+    {"nombres": ["daiquiri"],                              "precio": 4.00, "categoria": "coctel", "sabor": False},
+    {"nombres": ["laguna azul"],                           "precio": 4.50, "categoria": "coctel", "sabor": False},
+    {"nombres": ["pina colada", "piña colada", "pina"],   "precio": 4.50, "categoria": "coctel", "sabor": False},
+    {"nombres": ["orgasmo"],                               "precio": 5.00, "categoria": "coctel", "sabor": False},
+    {"nombres": ["saltamontes"],                           "precio": 5.00, "categoria": "coctel", "sabor": False},
+    # ── Snacks — nuevo (2026-07-07), usado en el combo Happy Hour del domingo
+    {"nombres": ["galleta", "galletas", "paquete de galletas"],
+     "precio": 0.25, "categoria": "snack", "sabor": False},
 ]
 
 # Categorías donde pueden existir ítems genéricos (placeholder) que se deben
@@ -76,7 +98,7 @@ PALABRAS_BASE_CATEGORIA = {
 SABORES = [
     "coco", "fresa", "mango", "pina", "maracuya", "mora",
     "guanabana", "cafe", "chocolate", "tamarindo", "piña",
-    "mamey", "aguacate", "oreo",
+    "mamey", "aguacate", "oreo", "guineo", "melon", "melón",
 ]
 
 
@@ -98,18 +120,68 @@ def normalizar(texto: str) -> str:
     return texto
 
 
+def _singularizar(palabra: str) -> str:
+    """
+    Singularización simple (NO es un analizador morfológico completo) para
+    tolerar que la IA use el plural genérico de una categoría al confirmar
+    un ítem — ej. "Granizados" en vez de "Granizado".
+
+    BUG REAL EN PRODUCCIÓN (2026-07-12): el mensaje de la promo Happy Hour
+    domingo dice literalmente "2 Granizados + Galleta" (beneficio.mensaje
+    en module_marketing.py). Al aceptar la promo, la IA confirmó "¡Listo!
+    2x Granizados anotados." usando esa misma palabra plural del mensaje
+    de la promo. _buscar_en_catalogo() comparaba por igualdad exacta de
+    palabras — {"granizados"} nunca coincide con el alias {"granizado"} —
+    así que el match fallaba EN SILENCIO (solo un log WARNING) y el ítem
+    jamás se agregaba al carrito. El cliente vio un resumen sin los
+    granizados, y cuando se corrigió más tarde el sistema nunca había
+    pedido tamaño (se le asignó "Mediano" arbitrariamente en otro punto
+    del flujo en vez de preguntar).
+
+    Cubre los dos patrones reales del español: plural en 's' (granizado→
+    granizados, empanada→empanadas, michelada→micheladas, jugo→jugos,
+    batido→batidos) y plural en 'es' (tostadas ya termina en 's' simple,
+    pero se deja el caso 'es' por robustez con categorías futuras).
+    """
+    if len(palabra) > 4 and palabra.endswith("es"):
+        return palabra[:-2]
+    if len(palabra) > 3 and palabra.endswith("s"):
+        return palabra[:-1]
+    return palabra
+
+
+def _palabras_con_singular(texto_norm: str) -> set:
+    """
+    Devuelve el conjunto de palabras de un texto normalizado, incluyendo
+    además la forma singularizada de cada palabra. Usado por
+    _buscar_en_catalogo() para que el matching por intersección de
+    palabras tolere plurales genéricos sin afectar el resto de la lógica
+    (aliases del catálogo siguen siendo los mismos, solo se amplía qué
+    cuenta como "la misma palabra").
+    """
+    palabras = texto_norm.split()
+    resultado = set(palabras)
+    for p in palabras:
+        resultado.add(_singularizar(p))
+    return resultado
+
+
 def _buscar_en_catalogo(nombre_norm: str) -> dict | None:
     """
     Busca el producto en CATALOGO por coincidencia de palabras (fuzzy).
     Retorna el producto con mayor puntuación o None.
+
+    Tolera plurales genéricos (ver _singularizar()) comparando también la
+    forma singularizada de cada palabra, tanto del nombre a buscar como de
+    los alias del catálogo.
     """
     max_score = 0
     producto_match = None
-    palabras_nombre = set(nombre_norm.split())
+    palabras_nombre = _palabras_con_singular(nombre_norm)
     for producto in CATALOGO:
         for alias in producto["nombres"]:
-            alias_norm    = normalizar(alias)
-            palabras_alias = set(alias_norm.split())
+            alias_norm     = normalizar(alias)
+            palabras_alias = _palabras_con_singular(alias_norm)
             score = len(palabras_alias & palabras_nombre)
             if score > max_score:
                 max_score     = score
@@ -197,6 +269,44 @@ def tiene_items_sin_sabor(telegram_id: str) -> bool:
         if item["categoria"] in ["granizado", "jugo", "batido"] and not item.get("sabor"):
             return True
     return False
+
+
+def get_items_pendientes(telegram_id: str) -> list:
+    """
+    Red de seguridad para el RESUMEN FINAL — retorna los ítems del carrito
+    que aún tienen tamaño o sabor pendiente (granizado/jugo/batido sin sabor,
+    o granizado sin tamaño definido en el nombre).
+
+    Se usa en handler_texto.py para bloquear el envío del resumen si la IA
+    ignoró la instrucción de ai_prompt.py ("NO generes RESUMEN si el carrito
+    tiene ítems con ⚠️ pendientes") — mismo criterio que ya usa
+    get_contexto_para_ia() para marcar ⚠️ SABOR/TAMAÑO PENDIENTE, expuesto
+    aquí como función independiente para poder actuar sobre el resultado,
+    no solo mostrarlo en el contexto de la IA.
+
+    BUG REAL EN PRODUCCIÓN (2026-07-14): con Groq Scout, la IA generó el
+    RESUMEN DE TU PEDIDO con un batido sin sabor pese a la instrucción
+    explícita de ai_prompt.py de no hacerlo. El pedido llegó ambiguo hasta
+    caja. Esta función NO depende de que el modelo obedezca la regla del
+    prompt — vuelve a leer el carrito real después de reconstruirlo.
+    """
+    pendientes = []
+    for item in get_carrito(telegram_id):
+        categoria   = item.get("categoria", "")
+        nombre_norm = normalizar(item.get("nombre", ""))
+
+        falta_sabor  = categoria in ["granizado", "jugo", "batido"] and not item.get("sabor")
+        falta_tamano = categoria == "granizado" and not any(
+            t in nombre_norm for t in ["pequeno", "mediano", "grande"]
+        )
+
+        if falta_sabor or falta_tamano:
+            pendientes.append({
+                "nombre":           item.get("nombre", ""),
+                "sabor_pendiente":  falta_sabor,
+                "tamano_pendiente": falta_tamano,
+            })
+    return pendientes
 
 
 def quitar_item(telegram_id: str, nombre: str) -> bool:
@@ -371,6 +481,98 @@ def parsear_confirmaciones_ia(respuesta: str) -> list:
             vistos.add(clave)
             resultado.append({"nombre_ia": nombre_ia, "cantidad": cantidad})
     return resultado
+
+
+# ─────────────────────────────────────────────
+# REMOCIÓN / REEMPLAZO DE ÍTEMS — fix 2026-07-11
+#
+# BUG REAL EN PRODUCCIÓN: sincronizar_carrito_desde_ia() y
+# parsear_confirmaciones_ia() SOLO agregan o actualizan cantidad — nunca
+# quitan un ítem del carrito. Cuando el cliente pide CAMBIAR o REEMPLAZAR
+# un ítem por otro (ej: "cambia mi pedido a la promo" cuando la promo
+# exige Michelada Pequeña y el cliente ya tenía Grande en el carrito), la
+# IA confirmaba el ítem nuevo pero el viejo se quedaba silenciosamente en
+# el carrito — el resumen final terminaba mostrando AMBAS variantes y un
+# total inflado.
+#
+# FIX GENERAL: se agrega un segundo canal de parseo simétrico al de
+# confirmaciones, para la frase "Quité Nx [producto]." / "Eliminé Nx
+# [producto]." que la IA debe usar (ver ai_prompt.py, REGLA DE CAMBIO /
+# REEMPLAZO DE ÍTEMS) ANTES de confirmar el ítem de reemplazo. El sistema
+# sigue sin parsear el texto del CLIENTE — solo el texto que la propia IA
+# genera como confirmación, exactamente el mismo principio arquitectónico
+# que ya rige parsear_confirmaciones_ia().
+# ─────────────────────────────────────────────
+
+def parsear_remociones_ia(respuesta: str) -> list:
+    """
+    Extrae remociones/reemplazos confirmados por la IA, del estilo:
+        "Quité 2x Michelada Tradicional Grande."
+        "Eliminé 1x Granizado Pequeño (Mora)."
+
+    Retorna lista de dicts {"nombre_ia": str, "cantidad": int}, mismo
+    formato que parsear_confirmaciones_ia() para reutilizar
+    _extraer_nombre_y_sabor() y la lógica de normalización existente.
+    """
+    patron = re.compile(
+        r'(?:Quit[eé]|Elimin[eé])\s+(\d+)\s*[xX]\s+(.+?)(?:\.|$)',
+        re.IGNORECASE | re.MULTILINE
+    )
+    resultado = []
+    for m in patron.finditer(respuesta):
+        cantidad  = int(m.group(1))
+        nombre_ia = m.group(2).strip()
+        if nombre_ia:
+            resultado.append({"nombre_ia": nombre_ia, "cantidad": cantidad})
+    return resultado
+
+
+def procesar_remociones_carrito(telegram_id: str, remociones: list) -> None:
+    """
+    Aplica al carrito real las remociones/reemplazos confirmados por la IA.
+
+    Para cada remoción:
+        - Busca el ítem por nombre normalizado (+ sabor normalizado si la
+          IA lo especificó entre paréntesis) — mismo criterio de matching
+          que sincronizar_carrito_desde_ia().
+        - Si la cantidad a quitar >= cantidad en el carrito → elimina el
+          ítem por completo.
+        - Si es menor → resta la cantidad (queda una porción del ítem).
+
+    Debe llamarse ANTES de sincronizar_carrito_desde_ia() en el mismo
+    turno, para que un reemplazo (ej. Grande → Pequeña) no deje ambas
+    variantes conviviendo en el carrito.
+    """
+    if not remociones or telegram_id not in _carritos:
+        return
+
+    for rem in remociones:
+        nombre_limpio, sabor_ia = _extraer_nombre_y_sabor(rem["nombre_ia"])
+        nombre_norm = normalizar(nombre_limpio)
+        sabor_norm  = normalizar(sabor_ia) if sabor_ia else None
+        cant_quitar = rem["cantidad"]
+
+        carrito_actual = _carritos.get(telegram_id, [])
+        for item in list(carrito_actual):
+            if normalizar(item["nombre"]) != nombre_norm:
+                continue
+            if sabor_norm is not None and normalizar(item.get("sabor") or "") != sabor_norm:
+                continue
+
+            if item["cantidad"] <= cant_quitar:
+                carrito_actual.remove(item)
+                logger.info(
+                    f"[REMOCION-IA] Quitado por completo: "
+                    f"{item['cantidad']}x {item['nombre']}"
+                    + (f" ({item['sabor']})" if item.get("sabor") else "")
+                )
+            else:
+                item["cantidad"] -= cant_quitar
+                logger.info(
+                    f"[REMOCION-IA] Cantidad reducida: {item['nombre']} "
+                    f"→ quedan {item['cantidad']}"
+                )
+            break   # un solo ítem coincide por remoción — no seguir buscando
 
 
 def sincronizar_carrito_desde_ia(telegram_id: str, confirmaciones: list):

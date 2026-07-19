@@ -2,12 +2,13 @@
 #
 # IMPORTADO POR: main_bot.py
 
+import re
 import sys
 import logging
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from telegram import Update
+from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
 
 from config import ADMIN_CHAT_ID, PAGO_ESPERA_INICIAL
@@ -20,13 +21,14 @@ from modules.module_users import get_or_create_user, update_user_field
 from modules.module_payments import (registrar_pago, confirmar_pago,
                                       rechazar_pago)
 from modules.module_orders import generar_numero_orden, actualizar_estado_pedido
-from modules.module_cart import (get_total, get_resumen_carrito,
+from modules.module_cart import (get_carrito, get_total, get_resumen_carrito,
                                   limpiar_carrito)
 from modules.module_security import (puede_confirmar_pago, puede_despachar,
                                       log_accion, msg_acceso_denegado)
 from modules.module_admin import handle_admin_callback
 from modules.module_reports import handle_reportes_callback
 from modules.module_database import guardar_puntuacion_parcial
+from modules.module_marketing import formatear_total_con_promo
 from modules.module_delivery import (
     handle_callback_delivery_acepto, handle_callback_delivery_entregado,
     handle_callback_cliente_recibio, handle_callback_cliente_inconforme,
@@ -293,10 +295,18 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         if metodo_elegido == "efectivo":
             pedidos_tmp[telegram_id]["metodo_pago"] = "efectivo"
-            total = get_total(telegram_id)
-            pedidos_tmp[telegram_id]["total"] = total
-            registrar_pago(numero_orden, "efectivo", total)
+            # ── FIX (2026-07-16): aplicar el descuento de promo también en
+            # el mensaje de pago en efectivo enviado al admin — antes solo
+            # transferencia/QR (handler_media.py) lo calculaba. Mismo bug
+            # que en handler_texto.py, ver formatear_total_con_promo() en
+            # module_marketing.py para el detalle completo.
+            carrito_actual = get_carrito(telegram_id)
+            total_bruto = get_total(telegram_id)
+            bloque_total, total_real = formatear_total_con_promo(carrito_actual, total_bruto)
+            pedidos_tmp[telegram_id]["total"] = total_real
+            registrar_pago(numero_orden, "efectivo", total_real)
             resumen = get_resumen_carrito(telegram_id, numero_orden)
+            resumen = re.sub(r'Total: \$[\d.,]+', bloque_total, resumen, count=1)
             await context.bot.send_message(
                 chat_id=ADMIN_CHAT_ID,
                 text=(f"💵 PAGO EN EFECTIVO\n━━━━━━━━━━━━━━━━━━━━━\n"
@@ -490,7 +500,8 @@ async def handle_botones(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await context.bot.send_message(
                 chat_id=int(telegram_cliente),
                 text="Hubo un problema con tu pago. Por favor verifica con el administrador. "
-                     "Si necesitas ayuda escribe: hablar con el administrador")
+                     "Si necesitas ayuda escribe: hablar con el administrador"
+            )
             _guardar_sesion_bd(telegram_cliente)
 
     elif accion == "despachado":

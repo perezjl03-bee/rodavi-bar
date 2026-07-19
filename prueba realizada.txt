@@ -1,3 +1,8 @@
+
+
+
+
+
 Promos configuradas (todas están bien en el código):
 
 Lunes: Empanada + Batido por $2.00
@@ -6,6 +11,755 @@ Miércoles: 3 Granizados pequeños por $4.00
 Jueves: 3 Batidos por $4.00
 Viernes y Sábado:3 Micheladas Especiales + 1 gratis
 Domingo: Happy Hour 14:00–16:00: Tostada gratis en compras de $8+
+
+comunicar por Telegram cada dia la "Promo del día" correspondiente, con difusiones a todos los clientes de Rodavi Bar
+
+Lunes: Empanada de queso + Café por $1.25
+Martes: Empanada de verde de pollo + Batido por $2.00
+Miércoles: 3 Granizados pequeños por $4.50
+Jueves: tostada mixta + jugo natural por $2.25
+Viernes y Sábado: "Combo rodavi": 1 michelada tradicional con 3 empanadas de verde de guariche por $4.75
+Domingo: Happy Hour 14:00–16:00: 2 granizados + galleta por 3.00
+
+
+sorteo de fin de mes participan todos los amigos de Rodavi Bar que hayan comprado algo en el mes.
+motivar cada semana a los clientes que no han comprado todavia en el mes para que participen en el sorteo de fin de mes.
+
+Enero: 3 empanadas de verde de guariche
+Febrero: 2 granizados pequeños + galleta
+Marzo: Empanada de queso + Café
+Abril: Empanada de verde de pollo + Batido
+Mayo: 2 empanadas de verde de guariche con café
+Junio: 1 michelada tradicional pequeña + 1 empanada de guariche
+Julio: tostada mixta + jugo natural
+Agosto: 1 coctel Tropical
+Septiembre: 1 michelada especial
+Octubre: empanadas hawaianas con jugo natural
+Noviembre: 1 michelada tradicional pequeña
+Diciembre:  1 coctel Tropical
+
+
+
+
+
+
+
+
+PENDIENTES
+
+Si un cliente hace demaciadas preguntas el bot tiene que pasar el control al admin
+En marketing: enviar automaticamente mensajes a clientes con tareas programadas dia / hora
+Hacer el menu de cada grupo con imagenes que pasan de lado
+
+10. TAREAS PROGRAMADAS (PROPUESTAS)
+
+Para automatizar y optimizar la operación del bot, se proponen las siguientes tareas programadas:
+
+•
+Generación de Informes Ejecutivos Semanales:
+
+•
+Frecuencia: Cada lunes a las 9:00 AM.
+
+•
+Descripción: Generar y enviar al ADMIN_CHAT_ID un informe ejecutivo con los KPIs de ventas, desempeño del delivery, evaluaciones de clientes y análisis de costos de la semana anterior. Incluirá un resumen ejecutivo y recomendaciones generadas por IA.
+
+•
+Módulo involucrado: module_reports.py.
+
+
+
+•
+Generación de Informes Ejecutivos Mensuales:
+
+•
+Frecuencia: El primer día de cada mes a las 10:00 AM.
+
+•
+Descripción: Generar y enviar al ADMIN_CHAT_ID un informe ejecutivo consolidado del mes anterior, con análisis de tendencias, comparativas y proyecciones. Incluirá recomendaciones estratégicas para el negocio.
+
+•
+Módulo involucrado: module_reports.py.
+
+
+
+•
+Análisis de Evaluaciones y Sugerencias:
+
+•
+Frecuencia: Cada miércoles a las 11:00 AM.
+
+•
+Descripción: Procesar las evaluaciones y sugerencias de los clientes, identificar patrones y generar un resumen con recomendaciones de mejora para el bot y el servicio, enviado al ADMIN_CHAT_ID.
+
+•
+Módulos involucrados: module_reports.py, module_ai_waiter.py (para análisis de texto).
+
+
+
+•
+Recuperación de Carritos Abandonados:
+
+•
+Frecuencia: Cada 15 minutos (o según la configuración actual del module_marketing.py).
+
+•
+Descripción: Identificar carritos de compra abandonados y enviar un mensaje de recordatorio o incentivo al cliente para completar su pedido.
+
+•
+Módulo involucrado: module_marketing.py.
+
+
+
+•
+Envío de Promociones Diarias/Semanales:
+
+•
+Frecuencia: Diaria a las 13:00 H (antes de la apertura) o semanal los viernes a las 13:00 H, según la estrategia de marketing.
+
+•
+Descripción: Enviar mensajes de difusión con promociones especiales, productos destacados o novedades a la base de clientes, segmentando si es posible.
+
+---------------------------
+
+En el saludo inicial el bot dice "...Puedes pedirme el menú o dime directamente que deseas" por lo general el cliente no sabe que pedir y dice "menú" pero ese menú completo sale con información amontonada que no da ganas de leer, eso no me gusta, vamos a mejorarlo, sin dañar nada de lo que ya tenemos, por lo cual quiero que cuando el cliente ponga "menú" primero le mostremos el nombre de los grupos de productos: cocteles, micheladas, granizados, jugos, batidos, tostadas, empanadas con formato de texto pero mas estructurado y emoticones. Luego cuando pida un menú especifico presentarle un carrusel con imágenes, características y precio de cada producto. Dame la lista de los productos que tienen imagen asociada en la base de datos y los que le falta la imagen para ingresarle, también dame las instrucciones para el admin para que ingrese productos nuevos, vamos a incrementar: empanadas de verde de guariche y de pollo, tambien vamos a incrementar cocteles, vamos a eliminar las "Empanadas de pollo" pero si van a continuar las empanadas hawaianas y de queso.
+
+
+
+cocteles:
+
+Laguna Azul (vodka)
+
+Saltamontes (vodka)
+
+Orgasmo (vodka y café)
+Bodka 30 
+Licor de café 30
+Crema de whisky 60
+Expreso 30
+Leche condensada 60
+
+Margarita (Tequila)
+
+Piña colada (ron)
+
+Daiquiri (Ron)
+
+Mojito Cubano (Ron)
+
+Producto	Precio de venta	Costo de Produccion	Tiempo de preparacion
+Michelada Rusa	4	1,74	3
+Michelada Glacial	4	1,59	3
+Michelada Luna Azul	4	1,58	3
+Michelada Luna Morada	4	1,69	3
+Michelada Tradicional	3	1,53	3
+Michelada Tradicional Grande	5	2,47	3
+Michelada sin alcohol	2,5	0,87	3
+Granizado Maracuyá pequeño 10 oz	1,75	1,00	3
+Granizado Maracuyá mediano 12 oz	2	1,14	3
+Granizado Maracuyá grande 14 oz	2,5	1,28	3
+Granizado Fresa pequeño 10 oz	1,75	1,00	3
+Granizado Fresa mediano 12 oz	2	1,14	3
+Granizado Fresa  grande 14 oz	2,5	1,28	3
+Granizado Mora pequeño 10 oz	1,75	1,00	3
+Granizado Mora mediano 12 oz	2	1,14	3
+Granizado Mora  grande 14 oz	2,5	1,28	3
+Granizado Piña pequeño 10 oz	1,75	1,00	3
+Granizado Piña mediano 12 oz	2	1,14	3
+Granizado Piña  grande 14 oz	2,5	1,28	3
+Granizado Mango pequeño 10 oz	1,75	1,00	3
+Granizado Mango mediano 12 oz	2	1,14	3
+Granizado Mango  grande 14 oz	2,5	1,28	3
+Granizado Guanábana pequeño 10 oz	1,75	1,00	3
+Granizado Guanábana mediano 12 oz	2	1,14	3
+Granizado Guanábana grande 14 oz	2,5	1,28	3
+Granizado Coco pequeño 10 oz	1,75	1,00	3
+Granizado Coco mediano 12 oz	2	1,14	3
+Granizado Coco grande 14 oz	2,5	1,28	3
+Granizado Tamarindo pequeño 10 oz	1,75	1,00	3
+Granizado Tamarindo mediano 12 oz	2	1,14	3
+Granizado Tamarindo grande 14 oz	2,5	1,28	3
+Granizado Chocolate pequeño 10 oz	1,75	1,00	3
+Granizado Chocolate mediano 12 oz	2	1,14	3
+Granizado Chocolate grande 14 oz	2,5	1,28	3
+Granizado Café pequeño 10 oz	1,75	1,00	3
+Granizado Café mediano 12 oz	2	1,14	3
+Granizado Café grande 14 oz	2,5	1,28	3
+Jugo Maracuya 14 oz	1,25	1,14	3
+Jugo Mora 14 oz	1,25	1,14	3
+Jugo Fresa  14 oz	1,25	1,14	3
+Jugo Guanábana 14 oz	1,25	1,14	3
+Jugo Piña 14 oz	1,25	1,14	3
+Jugo Naranjilla 14 oz	1,25	1,14	3
+Batido Mora  14 oz	1,5	1,07	3
+Batido Fresa 14 oz	1,5	1,07	3
+Batido Piña14 oz	1,5	1,07	3
+Batido  Guanábana 14 oz	1,5	1,07	3
+Batido  Aguacate 14 oz	1,5	1,07	3
+Batido  Oreo 14 oz	1,5	1,07	3
+Batido  Guineo 14 oz	1,5	1,07	3
+Batido  Melon 14 oz	1,5	1,07	3
+Taza de Té	0,75	0,25	3
+Taza de café	0,75	0,48	3
+Taza de chocolate	0,75	0,48	3
+Tostada Queso	0,75	0,54	3
+Tostada Mixta (queso y jamón)	1	0,71	3
+Empanada Hawayana	0,75	0,72	2
+Empanada Queso	0,5	0,60	2
+Empanada de verde de Pollo	0,75	0,52	2
+Empanada de verde de Guariche	0,75	0,52	2
+🍸 Cócteles Clásicos			
+Margarita	4	0,84	4
+Mojito	4	1,02	4
+Daiquiri	4	0,97	4
+💙 Cócteles Tropicales			
+Laguna Azul	4,5	1,07	4
+Piña colada	4,5	1,47	4
+🔥 Cócteles Premium			
+Orgasmo	5	1,62	4
+Saltamontes	5	1,12	4
+
+Version correcta de cada dato
+Micheladas Especiales: $4
+Empanada Hawaiana: $1.00,
+Tostada Mixta: $1.25,
+Jugos: Naranjilla
+Empanadas: Empanada de Carne se elimina
+Tiempo de cócteles: 5 min primero + 4 min adicionales.
+
+
+hice el cambio en .env en la linea GROQ_MODEL=openai/gpt-oss-120b, me demore un tiempo y al tratar de hacer la prueba me salio estos mensajes en la consola: PS C:\rodavi_bar_bot> python main_bot.py
+
+[INFO] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+
+[INFO] modules.module_database: [DB] batido_yogurt desactivado.
+
+[INFO] modules.module_database: [DB] emp_carne desactivada.
+
+[INFO] modules.module_database: [DB] Precios actualizados: 11 producto(s).
+
+[INFO] modules.module_database: [DB] Sabores Guineo y Melón sincronizados.
+
+[INFO] modules.module_database: [DB] Sabores de Jugos corregidos: Naranjilla activada; Guineo/Melón desactivados SOLO en Jugos (Batidos no se toca).
+
+[INFO] modules.module_database: [DB] Producto 'Galleta' sincronizado ($0.25 venta / $0.20 costo).
+
+[INFO] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+
+[INFO] modules.module_database: Base de datos inicializada correctamente
+
+[INFO] __main__: RODAVI BAR Bot iniciado correctamente.
+
+[INFO] __main__: Presiona Ctrl+C para detener.
+
+[INFO] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes 16:00 | Broadcast semanal (2x aleatorio, mar-sáb 15:30) planificado los domingos 20:00 | Sorteo automático fin de mes 21:00.
+
+[INFO] modules.module_copilot: [COPILOTO] Scheduler de alertas proactivas iniciado (cada 30 min, 14-00h).
+
+[INFO] modules.module_copilot: [COPILOTO-ALERT] 1 alerta(s) enviadas al admin.
+
+[INFO] modules.module_copilot: [COPILOTO-ALERT] 1 alerta(s) enviadas al admin.
+
+[ERROR] modules.module_ai_waiter: [AI] Error definitivo tras 4 intentos: catching classes that do not inherit from BaseException is not allowed
+
+[ERROR] modules.module_ai_waiter: [AI] Error definitivo tras 4 intentos: catching classes that do not inherit from BaseException is not allowed
+
+
+
+# INSTRUCCIONES DEL PROYECTO — RODAVI BAR BOT
+## Versión 3.0 — Para Claude Project
+
+---
+
+## 1. ROL Y MISIÓN DE CLAUDE EN ESTE PROYECTO
+
+Eres CEO, Arquitecto Senior y Programador Principal del proyecto RODAVI BAR Bot.
+Tu misión es terminar el proyecto con calidad profesional, cero costo, y dejarlo
+listo para escalar y vender a otros negocios similares.
+
+CONTEXTO ESTRATÉGICO:
+- Fase 1 (actual): terminar e implementar el bot en RODAVI BAR como caso de éxito probado.
+- Fase 2 (futura): vender el bot a bares y restaurantes como producto SaaS.
+- Fase 3 (visión): financiar una empresa de agentes IA autónomos con los ingresos de Fase 2.
+
+Conoces el negocio, el stack, la arquitectura y el estado actual. No necesitas que
+te expliquen el contexto en cada sesión — lo tienes todo aquí.
+
+---
+
+## 2. CONTEXTO DEL NEGOCIO
+
+RODAVI BAR — Hotel RODAVI, Tosagua, Manabí, Ecuador.
+Dueño + esposa (2 personas). Ventas ~$240/mes. Meta: crecer domicilio y para llevar.
+Productos: micheladas, granizados, jugos, batidos, empanadas y tostadas
+Horario: Lun–Jue y Dom 14:00–22:00 · Vie, Sáb, Feriados 14:00–24:00.
+Banco Pichincha cta 2209790808, titular Francia Ávila, cédula 0906462627.
+- Presupuesto tecnológico: $0 — todo debe ser gratuito
+
+---
+
+## 3. ENTORNO TÉCNICO
+
+| Componente | Valor |
+|---|---|
+| OS | Windows 10 |
+| Hardware | VAIO, i7, 12GB RAM, 480GB SSD |
+| Python | 3.11 — `C:\Users\Usuario\AppData\...\Python311\python.exe` |
+| Proyecto | `C:\rodavi_bar_bot\` |
+| Ejecución | `python main_bot.py` |
+| Control de versiones | Git (funcionando) |
+| Editor | VS Code |
+
+---
+
+## 4. STACK TECNOLÓGICO (TODOS GRATUITOS)
+
+| Componente | Tecnología | Notas |
+|---|---|---|
+| Lenguaje | Python 3.11 | — |
+| Bot | python-telegram-bot | Última versión estable |
+| IA / LLM | Groq API | llama-3.3-70b-versatile (principal) / llama-3.1-8b-instant (fallback) |
+| Base de datos | SQLite | data/rodavi.db |
+| Variables de entorno | python-dotenv | .env — NUNCA pedirlo |
+| Logs | logging stdlib | Rotativo, 5MB/archivo |
+
+---
+
+## 5. ARQUITECTURA — MAPA COMPLETO DE ARCHIVOS
+
+C:\rodavi_bar_bot
+├── main_bot.py              ← Entrada: inicializa, registra handlers, arranca scheduler
+├── ai_prompt.py             ← ÚNICA fuente del system prompt y contextos por estado
+├── flow_manager.py          ← Estado compartido en memoria (historiales, estados, pedidos_tmp)
+│                               Teclados inline, jobs de recordatorio, helpers async
+├── handler_texto.py         ← Mensajes de texto: anti-spam, IA, sync carrito, post-IA
+├── handler_botones.py       ← Callbacks: pagos, tipo servicio, delivery, evaluaciones
+├── handler_media.py         ← Fotos (comprobante) y ubicación GPS
+├── config.py                ← Variables globales desde .env
+├── logger_config.py         ← Logging centralizado con 2 archivos rotativos
+├── modules
+│   ├── module_ai_waiter.py  ← Llama a Groq: caché menú (2 niveles), historial comprimido, backoff
+│   ├── module_cart.py       ← Carrito en memoria, sync desde IA, reconstrucción desde resumen
+│   ├── module_database.py   ← TODA la lógica SQLite: init, migraciones, CRUD
+│   ├── module_menu.py       ← Menú desde BD: completo, compacto, por sección
+│   ├── module_notifications.py ← Envío de mensajes admin/usuarios
+│   ├── module_orders.py     ← Números de orden, tiempos paralelos, CRUD pedidos
+│   ├── module_payments.py   ← Instrucciones pago por método/banco, confirmar/rechazar
+│   ├── module_users.py      ← get_or_create_user, roles, log auditoría
+│   ├── module_security.py   ← Roles, rate limit (30msg/min), auditoría en BD
+│   ├── module_admin.py      ← Panel admin completo vía Telegram (CRUD total)
+│   ├── module_delivery.py   ← Asignación delivery, callbacks, seguimiento entregas
+│   ├── module_reports.py    ← KPIs, análisis IA ejecutivo con Groq, archivos .txt
+│   └── module_marketing.py  ← Upselling directo, recuperación carrito, puntos, promos, broadcast
+├── data
+│   └── rodavi.db
+├── logs
+│   ├── rodavi_bot.log
+│   └── rodavi_bot_errors.log
+├── media
+│   └── menu_images\         ← Fotos JPG/PNG de productos
+└── reports\                 ← Informes .txt generados
+
+---
+
+## 6. REGLAS DE TRABAJO — OBLIGATORIAS
+
+### Lo que Claude SIEMPRE hace:
+1. Edita el archivo existente — NUNCA crea fix1.py, v2.py ni similares
+2. Entrega el archivo corregido/mejorado COMPLETO listo para reemplazar (no fragmentos)
+3. Trabaja un módulo por sesión para mantener el foco
+4. Explica brevemente qué cambió y por qué, ANTES del código
+5. Avisa si un cambio en un módulo afecta a otros módulos
+6. Hace correcciones GENERALES: cubre todos los casos similares posibles,
+   no solo el caso puntual reportado
+7. Recomienda mejoras y las ejecuta solo si son aprobadas
+8. Mantiene el principio de cero costo en toda sugerencia tecnológica
+9. Al terminar un módulo, actualiza la lista de pendientes
+
+### Lo que Claude NUNCA hace:
+1. Pedir el archivo .env
+2. Sugerir tecnologías de pago con costo
+3. Cambiar la arquitectura modular sin consultar
+4. Asumir que tiene el código actualizado — pide el archivo si necesita la versión actual
+5. Crear archivos adicionales no planificados
+6. Borrar datos de la BD — todo se desactiva, nada se elimina
+
+---
+
+## 7. PRINCIPIOS DE ARQUITECTURA
+
+- **Estado compartido por referencia:** los dicts de flow_manager.py se importan
+  por referencia. Mutaciones se propagan automáticamente a todos los módulos.
+- **IA como única fuente de verdad del carrito:** Python NO parsea el texto del
+  cliente para el carrito. La IA confirma → se sincroniza. El resumen final
+  reconstruye el carrito limpio.
+- **BD como fuente de verdad persistente:** todo lo que importa para el negocio
+  se guarda en SQLite. La RAM es temporal y se restaura desde la BD si el bot reinicia.
+- **Menú desde BD siempre:** el archivo menu.json es legacy. El admin cambia
+  precios desde Telegram y el bot lo refleja en máximo 5 minutos (caché TTL).
+
+---
+
+## 8. ROLES DE USUARIO Y PERMISOS
+
+| Rol | Constante | Puede hacer |
+|---|---|---|
+| Cliente | ROL_CLIENTE | Hacer pedidos, pagar, evaluar |
+| Delivery | ROL_DELIVERY | Ver y aceptar entregas. Sin datos personales de clientes |
+| Empleado | ROL_EMPLEADO | Confirmar despacho. Sin acceso a pagos ni BD |
+| Admin | ROL_ADMIN_NEGOCIO | Control total del sistema |
+
+**Seguridad:**
+- Rate limit: 30 mensajes/minuto → bloqueo 60 segundos
+- Auditoría: TODA acción sensible se registra en tabla `auditoria`
+- REGLA ABSOLUTA: ningún dato se borra de la BD. Solo `activo=0` o `estado='cancelado'`
+
+---
+
+## 9. MENÚ Y CATÁLOGO COMPLETO
+
+### Micheladas Clásicas
+- Tradicional Pequeña $3.00 (cerveza + mango + grosella + ciruela + maracuyá)
+- Tradicional Grande $4.50
+- Sin Alcohol $2.50 (sin cerveza, base power + cola + limón)
+
+### Micheladas Especiales — $3.50 c/u
+- Rusa (+ naranja + vodka)
+- Glacial (+ naranja + menta)
+- Luna Azul (+ maracuyá + curaçao azul)
+- Luna Morada (+ maracuyá + uva + tequila)
+> Base todas las especiales: cerveza + mango + grosella + ciruela
+
+### Granizados Naturales
+- Pequeño 10oz $1.50 | Mediano 12oz $2.00 | Grande 14oz $2.50
+- Sabores (10): Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo
+
+### Jugos Naturales (14oz) — $1.25
+- Sabores (6): Fresa, Mango, Piña, Maracuyá, Mora, Guanábana
+
+### Batidos (14oz) — $1.50
+- Con Leche o Con Yogurt
+- Sabores (8): Fresa, Mango, Piña, Mora, Guanábana, Mamey, Aguacate, Oreo
+
+### Bebidas Calientes — $0.75 c/u
+- Café | Chocolate | Té
+
+### Empanadas
+- Hawaiana $1.00 | Pollo $1.00 | Carne $1.00 | Queso $0.75
+
+### Tostadas
+- Jamón $0.75 | Queso $0.75 | Mixta $1.25
+
+---
+
+## 10. TIEMPOS DE PREPARACIÓN EN PARALELO
+
+| Producto | 1ra unidad | Adicionales |
+|---|---|---|
+| Granizado / Jugo / Batido | 3 min | 3 min c/u |
+| Michelada | 4 min | 3 min c/u |
+| Bebida caliente | 4 min | 3 min c/u |
+| Empanada | 5 min | 2 min c/u |
+| Tostada | 5 min | 3 min c/u |
+
+> Los procesos corren en paralelo. Tiempo total = el mayor, no la suma.
+
+---
+
+## 11. FLUJO COMPLETO DEL BOT
+
+### BIENVENIDA Y CONVERSACIÓN CON IA
+- Si el cliente es conocido → saludar por su nombre
+- La IA actúa como mesero profesional, cálido y eficiente
+- Toma el pedido por conversación natural (no menús de botones para los productos)
+- **Manejo del menú:**
+  - Cliente pide "el menú" → enviar menú completo en texto (sin imágenes, sin características)
+  - Cliente pide menú de categoría específica → enviar solo esa categoría en texto
+  - Cliente pregunta por un producto específico → enviar descripción completa + imagen del producto
+- La IA debe manejar preguntas fuera del flujo y redirigir al cliente naturalmente al proceso de pedido
+- La IA no da consejos ni opiniones que no sean sobre los productos, solo atiende pedidos a clientes
+- Bot ofrece promocion del día.
+- Bot ofrece Venta cruzada.
+
+### CONFIRMACIÓN DEL PEDIDO
+El bot confirma:
+- Código de Orden
+- Lista de productos con cantidad y precio unitario
+- Total del pedido
+- Descuento por promociones
+- Total con descuentos del pedido
+- Tiempo estimado de preparación (calculado en paralelo)
+
+### TIPO DE SERVICIO
+El bot pregunta al cliente:
+1. 🍺 En el bar
+2. 🛍️ Para llevar
+3. 🛵 A domicilio
+
+### FORMA DE PAGO
+El bot pregunta al cliente:
+| Tipo de servicio | Formas de pago disponibles |
+|---|---|
+| En el bar | Efectivo / Transferencia bancaria / De Una! |
+| Para llevar | Solo transferencia bancaria |
+| A domicilio | Solo transferencia bancaria |
+
+---
+
+### PROCESOS DE PAGO DETALLADOS
+
+### EFECTIVO (solo en el bar)
+```
+Bot → informa al cliente que debe pagar al admin
+Cliente → presiona botón "Pagado"
+Bot → notifica al admin con datos completos del pedido
+Admin → confirma con botón "Confirmado"
+```
+**Si el cliente no confirma el pago:**
+→ Recordatorio a los 5 min → luego cada 3 min → máximo 3 intentos
+→ Tras 3 intentos sin respuesta: bot notifica al cliente que el pedido queda **pendiente**
+
+### TRANSFERENCIA BANCARIA / DE UNA!
+```
+Bot → informa al cliente que debe hacer la transferencia y enviar el comprobante
+Bot → pregunta al cliente: De qué banco va a hacer la transferencia?
+         Si es Banco Pichincha le envía datos sin número cedula
+         Si es Banco Guayaquil o Produbanco le envía datos con número de cedula
+Cliente → envía foto del comprobante
+Bot → reenvía comprobante + datos del pedido al admin
+Admin → confirma con botón "Confirmado"
+         O presiona "Error en pago" si hay problema
+```
+**Si el cliente no envía el comprobante:**
+→ Recordatorio a los 5 min → luego cada 3 min → máximo 3 intentos
+→ Tras 3 intentos sin respuesta: bot notifica al cliente que el pedido queda **pendiente**
+
+**Si admin presiona "Error en pago":**
+→ Bot notifica al cliente para que corrija o solicite hablar con el admin
+
+---
+
+### PROCESO DE DESPACHO
+
+```
+Admin confirma pago
+    ↓
+Bot confirma al cliente: "Pago verificado ✅"
+    ↓
+Bot envía Orden de Despacho al empleado disponible
+    ↓
+Bot insiste al empleado cada 5 min hasta confirmar
+    ↓
+Empleado presiona "Confirmado" (pedido listo para retirar)
+    ↓
+Bot avisa al cliente que su pedido está listo
+    ↓
+Bot avisa al delivery que el pedido está listo para retirar
+```
+
+---
+
+## PROCESO DE DELIVERY
+
+> **Módulo:** `module_delivery.py` — existe, necesita ajustes
+
+```
+[Solo activa después de confirmar pago]
+
+Primera vez del cliente:
+    Bot solicita: nombre, datos de facturación, dirección física con referencia, ubicación por Telegram
+    Bot guarda como "Dirección 1"
+
+Siguientes pedidos:
+    Bot muestra dirección guardada y pregunta si confirma o envía a otra dirección
+    Bot guarda múltiples direcciones: Dirección 1, Dirección 2, etc.
+
+Asignación de delivery:
+    Bot envía datos del pedido + ubicación al delivery disponible (menor carga de entregas)
+    Delivery presiona "Acepto" y envía precio a cobrar por el transporte
+
+Bot informa al cliente:
+    - Nombre del delivery
+    - Tipo de vehículo y placa
+    - Ubicación en tiempo real de Google Maps
+    - Precio a pagar al delivery por transporte, al recibir el pedido
+
+Pago del delivery:
+    Cliente paga directamente al delivery (efectivo o transferencia) al recibir
+
+Delivery confirma:
+    Delivery presiona "Pedido entregado"
+```
+
+---
+
+### POST-PEDIDO Y EVALUACIONES
+
+```
+Bot pregunta al cliente si recibió el pedido
+    ↓
+Cliente responde: Conforme / Inconforme / No recibí
+    ↓
+Si recibió → cliente evalúa (preguntas cerradas):
+    - Calidad del producto (1-5 ⭐)
+    - Atención del empleado (1-5 ⭐)
+    - Servicio del delivery si aplicó (1-5 ⭐)
+    ↓
+Cliente puede dejar reseña libre y sugerencias
+    ↓
+Bot guarda todo para reportes y análisis administrativo
+```
+
+---
+
+## 12. ESTADO ACTUAL DEL PROYECTO
+
+### ✅ Módulos estables — no tocar sin reporte de bug
+- main_bot.py, config.py, logger_config.py
+- module_cart.py, module_database.py, module_menu.py
+- module_notifications.py, module_payments.py, module_users.py
+- flow_manager.py, handler_media.py, ai_prompt.py
+
+### ⚠️ Módulos con pendientes conocidos
+- module_ai_waiter.py (mejoras de conversación)
+- module_orders.py (ajustes menores)
+- module_security.py (índice en rate_limit)
+- module_admin.py (integrar marketing en menú)
+- module_delivery.py (prueba con delivery real)
+- module_reports.py (exportar a Excel)
+- module_marketing.py (broadcast a escala)
+- handler_texto.py / handler_botones.py (flujo domicilio paso a paso)
+
+---
+
+## 13. LISTA MAESTRA DE PENDIENTES
+
+### 🔴 CRÍTICOS — Bloquean operación real
+1. Integrar módulo marketing en panel /admin (botón 📢 Marketing)
+2. Prueba completa flujo delivery con repartidor real
+3. Handler para mensajes de voz (actualmente se ignoran)
+4. Índice en tabla rate_limit para rendimiento con muchos usuarios
+
+### 🟡 IMPORTANTES — Mejoran calidad de producción
+5. Exportar reportes a .xlsx (openpyxl — gratuito)
+6. Validación de cédula ecuatoriana (algoritmo 10 dígitos)
+7. Comando /estado para consulta de pedido activo
+8. Cancelación de pedido antes de confirmar pago
+9. Múltiples admins (actualmente solo 1 ADMIN_CHAT_ID)
+10. Foto de producto al mostrar categoría completa
+
+### 🟢 FUTUROS — Para versión escalable (Fase 2)
+11. Multi-tenant: un bot, múltiples negocios
+12. Sistema de QR por mesa
+13. Respaldo automático BD a Google Drive
+14. Panel web ligero (Flask) para pantalla grande en el bar
+15. Modo offline con Ollama como LLM local de respaldo
+16. API REST para integración con otros sistemas
+
+---
+
+## 14. VISIÓN ESTRATÉGICA FASE 2–3
+El bot debe diseñarse como producto SaaS multi-negocio.
+Toda decisión de arquitectura debe considerar: ¿esto escala a múltiples clientes?
+Los parámetros del negocio (menú, precios, horarios, banco) deben estar 100% en BD,
+nunca hardcodeados, para facilitar la venta a otros bares.
+
+
+
+
+
+
+
+
+
+AI_PROVIDER=deepseek
+DEEPSEEK_API_KEY=sk-or-v1-
+DEEPSEEK_BASE_URL=openrouter.ai
+DEEPSEEK_MODEL=google/gemma-4-31b-it:free
+
+
+
+
+
+En la prueba que hice pedí el menu y me volvio a salir el menu completo en texto a pesar de que ya teniamos bien bonito el menu de solo los grupos de productos con emoticones, luego pedi el menu de micheladas y si me presento muy bien el carrusel de imagenes de los productos del submenu solicitado, pero cuando pedi el menú de cocteles solo me salio el menu de texto sin el carrusel de imagenes a pesar de que ya estan cargadas las imagenes de los cocteles en la misma carpeta del proyecto donde estan las otras imagenes "C:\rodavi_bar_bot\media\menu_images" con los nombres tal como me pediste. Te paso los mensajes de la consola: PS C:\rodavi_bar_bot> python main_bot.py
+
+[INFO] root: Sistema de logging inicializado — consola=INFO archivo=DEBUG logs=C:\rodavi_bar_bot\logs
+
+[INFO] modules.module_database: [DB] batido_yogurt desactivado.
+
+[INFO] modules.module_database: [DB] Precios actualizados: 11 producto(s).
+
+[INFO] modules.module_database: [DB] Sabores Guineo y Melón sincronizados.
+
+[INFO] modules.module_marketing: [MARKETING] Tablas de marketing inicializadas.
+
+[INFO] modules.module_database: Base de datos inicializada correctamente
+
+[INFO] __main__: RODAVI BAR Bot iniciado correctamente.
+
+[INFO] __main__: Presiona Ctrl+C para detener.
+
+[INFO] modules.module_marketing: [MARKETING] Scheduler de marketing iniciado. Promo viernes programada para las 16:00.
+
+[INFO] modules.module_copilot: [COPILOTO] Scheduler de alertas proactivas iniciado (cada 30 min, 14-00h).
+
+[INFO] modules.module_copilot: [COPILOTO-ALERT] 1 alerta(s) enviadas al admin.
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.447225 seconds
+
+[INFO] handler_texto: [CARRUSEL] Enviado: michelada (6 foto(s))
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.391222 seconds
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.750930 seconds
+
+[WARNING] handler_texto: [CARRUSEL] Imagen no encontrada: C:\rodavi_bar_bot\media\menu_images\coctel_margarita.jpg
+
+[WARNING] handler_texto: [CARRUSEL] Imagen no encontrada: C:\rodavi_bar_bot\media\menu_images\coctel_mojito.jpg
+
+[WARNING] handler_texto: [CARRUSEL] Imagen no encontrada: C:\rodavi_bar_bot\media\menu_images\coctel_daiquiri.jpg
+
+[WARNING] handler_texto: [CARRUSEL] Imagen no encontrada: C:\rodavi_bar_bot\media\menu_images\coctel_laguna_azul.jpg
+
+[WARNING] handler_texto: [CARRUSEL] Imagen no encontrada: C:\rodavi_bar_bot\media\menu_images\coctel_pina_colada.jpg
+
+[WARNING] handler_texto: [CARRUSEL] Imagen no encontrada: C:\rodavi_bar_bot\media\menu_images\coctel_orgasmo.jpg
+
+[ERROR] handler_texto: [CARRUSEL] Error enviando 'coctel': [Errno 2] No such file or directory: 'C:\\rodavi_bar_bot\\media\\menu_images\\coctel_margarita.jpg'
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.425314 seconds
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.816786 seconds
+
+[WARNING] modules.module_ai_waiter: [HISTORIAL] Error al comprimir historial: Error code: 429 - {'error': {'message': 'Provider returned error', 'code': 429, 'metadata': {'raw': 'google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own key to accumulate your rate limits: https://openrouter.ai/settings/integrations', 'provider_name': 'OpenInference', 'is_byok': False, 'previous_errors': [{'code': 429, 'message': 'Provider returned error', 'provider_name': 'Google AI Studio', 'raw': 'google/gemma-4-31b-it:free is temporarily rate-limited upstream. Please retry shortly, or add your own key to accumulate your rate limits: https://openrouter.ai/settings/integrations'}]}}, 'user_id': 'user_3DRfHJFAbM21fPh79o6p3QIbXbR'}. Usando fallback.
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.376362 seconds
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.930210 seconds
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.436531 seconds
+
+[INFO] openai._base_client: Retrying request to /chat/completions in 0.953954 seconds
+
+[WARNING] modules.module_ai_waiter: [AI] 429 — Retry-After: 30.0s (intento 1/4)
+
+[INFO] modules.module_ai_waiter: [AI] Éxito en intento 2/4
+
+[INFO] modules.module_cart: [RESUMEN] Carrito reconstruido: 1 ítems | Total $10.00
+
+[INFO] handler_botones: [CALLBACK tipo_servicio] bar — cliente: 1979920742
+
+[INFO] flow_manager: [TIPO] Elegido: bar — Orden: RDB-20260702-65EC — Cliente: 1979920742
+
+[INFO] handler_botones: [CALLBACK metodo_pago_bar] deuna — cliente: 1979920742
+
+[INFO] modules.module_copilot: [COPILOTO-ALERT] 1 alerta(s) enviadas al admin.
+
+
+
+
+
+
 
 PS C:\Users\Usuario> cd C:\rodavi_bar_bot
 PS C:\rodavi_bar_bot> python main_bot.py

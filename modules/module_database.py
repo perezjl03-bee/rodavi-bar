@@ -190,11 +190,20 @@ def init_database():
 
     conn.commit()
 
-    _migrar_columnas(conn)
-    conn.commit()
-
+    # FIX (2026-07-05): _inicializar_sabores() debe correr ANTES de
+    # _migrar_columnas(). _migrar_columnas() llama a _migrar_nuevos_sabores()
+    # y _migrar_sabores_jugo_naranjilla(), que insertan filas en
+    # sabores_config. Si _inicializar_sabores() corriera después, su check
+    # "SELECT COUNT(*) FROM sabores_config > 0" ya sería verdadero y se
+    # saltaría por completo — dejando una BD NUEVA sin los 10 sabores base
+    # de granizado ni el resto de sabores de jugo/batido. No afecta bases
+    # de datos ya existentes (siempre tuvieron count > 0), pero era crítico
+    # para una instalación nueva (ej. un cliente SaaS futuro).
     _inicializar_horarios(c, conn)
     _inicializar_sabores(c, conn)
+
+    _migrar_columnas(conn)
+    conn.commit()
 
     conn.close()
 
@@ -207,11 +216,6 @@ def init_database():
         init_marketing_db()
     except Exception as _mkt_err:
         logger.warning(f"[DB] Módulo de marketing no inicializado: {_mkt_err}")
-
-    # Sincronizar tabla usuarios ↔ repartidores para mantener consistencia de roles delivery.
-    # Resuelve el caso donde el admin registró un delivery desde el panel Usuarios (sin
-    # crear registro en repartidores) o desde Delivery (sin crear registro en usuarios).
-    _sincronizar_roles_delivery()
 
     logger.info('Base de datos inicializada correctamente')
 
@@ -282,8 +286,21 @@ def _migrar_columnas(conn):
             logger.warning(f"[DB] No se pudo crear índice: {e}")
 
     # Asignar grupo a productos existentes que aún no lo tengan.
-    # Esto cubre la transición: BDs que se crearon antes de este campo.
     _backfill_grupos(conn)
+    # Insertar productos nuevos — empanadas de verde y 7 cócteles
+    _migrar_nuevos_productos(conn)
+    # Desactivar productos eliminados por no rentabilidad
+    _migrar_desactivar_emp_pollo(conn)
+    _migrar_desactivar_batido_yogurt(conn)
+    _migrar_desactivar_emp_carne(conn)
+    # Actualizar precios según hoja de costos v2 (incluye corrección 2026-07-05)
+    _migrar_precios_actualizados(conn)
+    # Agregar Guineo y Melón a jugos y batidos
+    _migrar_nuevos_sabores(conn)
+    # Corrección 2026-07-05: Naranjilla es de Jugos, no Guineo/Melón
+    _migrar_sabores_jugo_naranjilla(conn)
+    # Nuevo producto "Galleta" para el combo Happy Hour del domingo (2026-07-07)
+    _migrar_producto_galleta(conn)
 
 
 def _backfill_grupos(conn):
@@ -294,6 +311,15 @@ def _backfill_grupos(conn):
     Solo actualiza filas donde grupo IS NULL.
     """
     mapa = {
+        # Cócteles
+        "coctel_margarita":    "cocteles",
+        "coctel_mojito":       "cocteles",
+        "coctel_daiquiri":     "cocteles",
+        "coctel_laguna_azul":  "cocteles",
+        "coctel_pina_colada":  "cocteles",
+        "coctel_orgasmo":      "cocteles",
+        "coctel_saltamontes":  "cocteles",
+        # Micheladas
         "mic_trad_pq":    "micheladas_clasicas",
         "mic_trad_gr":    "micheladas_clasicas",
         "mic_sin_alc":    "micheladas_clasicas",
@@ -301,19 +327,25 @@ def _backfill_grupos(conn):
         "mic_glacial":    "micheladas_especiales",
         "mic_luna_azul":  "micheladas_especiales",
         "mic_luna_morada":"micheladas_especiales",
+        # Granizados / Jugos / Batidos
         "gran_pq":        "granizados",
         "gran_md":        "granizados",
         "gran_gr":        "granizados",
         "jugo_nat":       "jugos",
         "batido_leche":   "batidos",
-        "batido_yogurt":  "batidos",
+        "batido_yogurt":  "batidos",   # inactivo, conservado para historial
+        # Bebidas calientes
         "cafe":           "bebidas_calientes",
         "te":             "bebidas_calientes",
         "chocolate":      "bebidas_calientes",
-        "emp_pollo":      "empanadas",
-        "emp_carne":      "empanadas",
-        "emp_hawaiana":   "empanadas",
-        "emp_queso":      "empanadas",
+        # Empanadas
+        "emp_pollo":           "empanadas",   # inactivo, conservado para historial
+        "emp_carne":           "empanadas",
+        "emp_hawaiana":        "empanadas",
+        "emp_queso":           "empanadas",
+        "emp_verde_guariche":  "empanadas",
+        "emp_verde_pollo":     "empanadas",
+        # Tostadas
         "tos_jamon":      "tostadas",
         "tos_queso":      "tostadas",
         "tos_mixta":      "tostadas",
@@ -327,6 +359,244 @@ def _backfill_grupos(conn):
         except Exception:
             pass
     conn.commit()
+
+
+def _migrar_nuevos_productos(conn) -> None:
+    """
+    Inserta productos nuevos en BDs existentes (idempotente: INSERT OR IGNORE).
+    Ejecutado en cada arranque dentro de _migrar_columnas().
+    """
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    nuevos = [
+        # Empanadas de verde (primera versión las insertaba a $1.00; la
+        # función _migrar_precios_actualizados corrige el precio después)
+        ("emp_verde_guariche", "Empanada de Verde de Guariche", 0.75,
+         "Empanada artesanal de verde rellena de guariche",
+         "empanada", "empanadas", "empanada.jpg"),
+        ("emp_verde_pollo", "Empanada de Verde de Pollo", 0.75,
+         "Empanada artesanal de verde rellena de pollo",
+         "empanada", "empanadas", "empanada.jpg"),
+        # 7 Cócteles
+        ("coctel_margarita",   "Margarita",      4.00,
+         "Tequila blanco + licor de naranja + jugo de limón + sal ahumada",
+         "coctel", "cocteles", "coctel_margarita.jpg"),
+        ("coctel_mojito",      "Mojito Cubano",  4.00,
+         "Ron blanco + hojas de menta + jarabe de goma + agua mineral + limón",
+         "coctel", "cocteles", "coctel_mojito.jpg"),
+        ("coctel_daiquiri",    "Daiquiri",       4.00,
+         "Ron blanco + jugo de limón + jarabe de goma",
+         "coctel", "cocteles", "coctel_daiquiri.jpg"),
+        ("coctel_laguna_azul", "Laguna Azul",    4.50,
+         "Vodka + licor de naranja azul + jugo de limón + agua gasificada",
+         "coctel", "cocteles", "coctel_laguna_azul.jpg"),
+        ("coctel_pina_colada", "Piña Colada",    4.50,
+         "Ron blanco + jugo de piña + crema de coco + leche condensada",
+         "coctel", "cocteles", "coctel_pina_colada.jpg"),
+        ("coctel_orgasmo",     "Orgasmo",        5.00,
+         "Vodka + licor de café + crema de whisky + café expreso + leche condensada",
+         "coctel", "cocteles", "coctel_orgasmo.jpg"),
+        ("coctel_saltamontes", "Saltamontes",    5.00,
+         "Vodka + licor de menta + licor de cacao + crema de leche",
+         "coctel", "cocteles", "coctel_saltamontes.jpg"),
+    ]
+    for (codigo, nombre, precio, desc, cat, grupo, img) in nuevos:
+        try:
+            conn.execute(
+                """INSERT OR IGNORE INTO productos_config
+                   (codigo, nombre, precio, descripcion, categoria,
+                    grupo, imagen_path, activo, fecha_modificacion)
+                   VALUES (?,?,?,?,?,?,?,1,?)""",
+                (codigo, nombre, precio, desc, cat, grupo, img, ahora)
+            )
+        except Exception as e:
+            logger.warning(f"[DB] Error insertando {codigo}: {e}")
+    conn.commit()
+
+
+def _migrar_desactivar_emp_pollo(conn) -> None:
+    """Desactiva empanada de pollo (reemplazada por las de verde)."""
+    try:
+        conn.execute(
+            "UPDATE productos_config SET activo=0 "
+            "WHERE codigo='emp_pollo' AND activo=1"
+        )
+        conn.commit()
+    except Exception as e:
+        logger.warning(f"[DB] Error desactivando emp_pollo: {e}")
+
+
+def _migrar_desactivar_batido_yogurt(conn) -> None:
+    """Desactiva batido con yogurt (eliminado por no rentabilidad)."""
+    try:
+        conn.execute(
+            "UPDATE productos_config SET activo=0 "
+            "WHERE codigo='batido_yogurt' AND activo=1"
+        )
+        conn.commit()
+        logger.info("[DB] batido_yogurt desactivado.")
+    except Exception as e:
+        logger.warning(f"[DB] Error desactivando batido_yogurt: {e}")
+
+
+def _migrar_desactivar_emp_carne(conn) -> None:
+    """Desactiva Empanada de Carne — eliminada del menú (confirmado 2026-07-05)."""
+    try:
+        conn.execute(
+            "UPDATE productos_config SET activo=0 "
+            "WHERE codigo='emp_carne' AND activo=1"
+        )
+        conn.commit()
+        logger.info("[DB] emp_carne desactivada.")
+    except Exception as e:
+        logger.warning(f"[DB] Error desactivando emp_carne: {e}")
+
+
+def _migrar_precios_actualizados(conn) -> None:
+    """
+    Actualiza precios a los valores de la hoja de costos v2 (2025).
+    Idempotente: solo toca registros cuyo precio difiere del nuevo valor.
+
+    CORRECCIÓN 2026-07-05: en una migración anterior, emp_hawaiana y
+    tos_mixta se habían bajado por error a $0.75 y $1.00 respectivamente.
+    José confirmó los precios reales: Empanada Hawaiana $1.00 y Tostada
+    Mixta $1.25. Al ser esta función idempotente (compara contra el precio
+    actual en BD), simplemente actualizar el valor objetivo corrige tanto
+    las BDs que ya habían migrado mal como las instalaciones nuevas.
+    """
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    cambios = [
+        # código,           precio nuevo
+        ("mic_rusa",        4.00),   # era 3.50
+        ("mic_glacial",     4.00),   # era 3.50
+        ("mic_luna_azul",   4.00),   # era 3.50
+        ("mic_luna_morada", 4.00),   # era 3.50
+        ("mic_trad_gr",     5.00),   # era 4.50
+        ("gran_pq",         1.75),   # era 1.50
+        ("emp_queso",       0.75),   # CORREGIDO 2026-07-06 — era 0.50, José confirmó $0.75 (costos actualizados)
+        ("emp_verde_guariche", 0.75), # era 1.00 en versiones anteriores
+        ("emp_verde_pollo",    0.75), # era 1.00 en versiones anteriores
+        ("emp_hawaiana",    1.00),   # CORREGIDO 2026-07-05 — precio real (no $0.75)
+        ("tos_mixta",       1.25),   # CORREGIDO 2026-07-05 — precio real (no $1.00)
+    ]
+    actualizados = 0
+    for codigo, precio_nuevo in cambios:
+        try:
+            conn.execute(
+                "UPDATE productos_config SET precio=?, fecha_modificacion=? "
+                "WHERE codigo=? AND precio != ?",
+                (precio_nuevo, ahora, codigo, precio_nuevo)
+            )
+            actualizados += 1
+        except Exception as e:
+            logger.warning(f"[DB] Error actualizando precio {codigo}: {e}")
+    conn.commit()
+    if actualizados:
+        logger.info(f"[DB] Precios actualizados: {actualizados} producto(s).")
+
+
+def _migrar_nuevos_sabores(conn) -> None:
+    """
+    Agrega Guineo y Melón a jugos y batidos (idempotente: UNIQUE(categoria, sabor)).
+    """
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    nuevos_sabores = [
+        ("jugo",   "Guineo"),
+        ("jugo",   "Melón"),
+        ("batido", "Guineo"),
+        ("batido", "Melón"),
+    ]
+    for cat, sabor in nuevos_sabores:
+        try:
+            conn.execute(
+                "INSERT OR IGNORE INTO sabores_config (categoria, sabor, activo, fecha_modificacion) "
+                "VALUES (?,?,1,?)",
+                (cat, sabor, ahora)
+            )
+        except Exception as e:
+            logger.warning(f"[DB] Error insertando sabor {cat}/{sabor}: {e}")
+    conn.commit()
+    logger.info("[DB] Sabores Guineo y Melón sincronizados.")
+
+
+def _migrar_sabores_jugo_naranjilla(conn) -> None:
+    """
+    Corrección 2026-07-05: Guineo y Melón NO son sabores de Jugos Naturales
+    — se habían agregado por error junto con los de Batidos. El sabor que
+    realmente falta en Jugos es Naranjilla.
+
+    Se DESACTIVAN (nunca se borran, regla absoluta del proyecto) Guineo y
+    Melón únicamente en la categoría 'jugo'. Batidos NO se toca — ahí
+    Guineo y Melón sí son correctos y quedan activos.
+    Se inserta/activa 'Naranjilla' en 'jugo'.
+
+    Idempotente: se puede ejecutar en cada arranque sin efectos duplicados.
+    """
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    try:
+        conn.execute(
+            "UPDATE sabores_config SET activo=0, fecha_modificacion=? "
+            "WHERE categoria='jugo' AND sabor IN ('Guineo','Melón') AND activo=1",
+            (ahora,)
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO sabores_config (categoria, sabor, activo, fecha_modificacion) "
+            "VALUES ('jugo','Naranjilla',1,?)",
+            (ahora,)
+        )
+        # Si Naranjilla ya existía inactiva de una carga previa, reactivarla
+        conn.execute(
+            "UPDATE sabores_config SET activo=1, fecha_modificacion=? "
+            "WHERE categoria='jugo' AND sabor='Naranjilla' AND activo=0",
+            (ahora,)
+        )
+        conn.commit()
+        logger.info(
+            "[DB] Sabores de Jugos corregidos: Naranjilla activada; "
+            "Guineo/Melón desactivados SOLO en Jugos (Batidos no se toca)."
+        )
+    except Exception as e:
+        logger.warning(f"[DB] Error corrigiendo sabores de jugo: {e}")
+
+
+def _migrar_producto_galleta(conn) -> None:
+    """
+    Inserta el producto "Galleta" (paquete de galletas industrializadas),
+    necesario para el combo Happy Hour del domingo: 2 Granizados + Galleta
+    por $3.00 (acordado con José el 2026-07-07).
+
+    Precio de venta individual: $0.25 | Costo: $0.20 (margen $0.05, 20%).
+    Categoría/grupo nuevos: "snack" / "snacks" — no tiene sabor ni imagen propia.
+
+    Idempotente: INSERT OR IGNORE por código + UPDATE de costo solo si difiere,
+    igual que el resto de migraciones de este archivo.
+    """
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    try:
+        conn.execute(
+            """INSERT OR IGNORE INTO productos_config
+               (codigo, nombre, precio, descripcion, categoria, grupo,
+                imagen_path, activo, fecha_modificacion)
+               VALUES (?,?,?,?,?,?,?,1,?)""",
+            ("galleta", "Galleta", 0.25,
+             "Paquete de galletas industrializadas",
+             "snack", "snacks", None, ahora)
+        )
+        # El INSERT arriba no fija costo_produccion (columna agregada después
+        # vía ALTER TABLE) — se actualiza aparte, solo si aún no coincide.
+        conn.execute(
+            "UPDATE productos_config SET costo_produccion=? "
+            "WHERE codigo='galleta' AND costo_produccion != ?",
+            (0.20, 0.20)
+        )
+        conn.commit()
+        logger.info("[DB] Producto 'Galleta' sincronizado ($0.25 venta / $0.20 costo).")
+    except Exception as e:
+        logger.warning(f"[DB] Error insertando producto galleta: {e}")
 
 
 def _auto_sincronizar_productos():
@@ -348,31 +618,54 @@ def _auto_sincronizar_productos():
 # ─────────────────────────────────────────────
 _PRODUCTOS_DEFAULT = [
     # (codigo, nombre, precio, descripcion, categoria, grupo, imagen_path)
+    # Precios actualizados 2025 según hoja de costos v2 — Costo_de_Produccion.md
+    # ── Cócteles ──────────────────────────────────────────────────────────
+    ("coctel_margarita",    "Margarita",       4.00,
+     "Tequila blanco + licor de naranja + jugo de limón + sal ahumada",
+     "coctel", "cocteles", "coctel_margarita.jpg"),
+    ("coctel_mojito",       "Mojito Cubano",   4.00,
+     "Ron blanco + hojas de menta + jarabe de goma + agua mineral + limón",
+     "coctel", "cocteles", "coctel_mojito.jpg"),
+    ("coctel_daiquiri",     "Daiquiri",        4.00,
+     "Ron blanco + jugo de limón + jarabe de goma",
+     "coctel", "cocteles", "coctel_daiquiri.jpg"),
+    ("coctel_laguna_azul",  "Laguna Azul",     4.50,
+     "Vodka + licor de naranja azul + jugo de limón + agua gasificada",
+     "coctel", "cocteles", "coctel_laguna_azul.jpg"),
+    ("coctel_pina_colada",  "Piña Colada",     4.50,
+     "Ron blanco + jugo de piña + crema de coco + leche condensada",
+     "coctel", "cocteles", "coctel_pina_colada.jpg"),
+    ("coctel_orgasmo",      "Orgasmo",         5.00,
+     "Vodka + licor de café + crema de whisky + café expreso + leche condensada",
+     "coctel", "cocteles", "coctel_orgasmo.jpg"),
+    ("coctel_saltamontes",  "Saltamontes",     5.00,
+     "Vodka + licor de menta + licor de cacao + crema de leche",
+     "coctel", "cocteles", "coctel_saltamontes.jpg"),
     # ── Micheladas Clásicas ────────────────────────────────────────────────
     ("mic_trad_pq",    "Michelada Tradicional Pequeña", 3.00,
      "Cerveza + mango + grosella + ciruela + maracuyá",
      "michelada", "micheladas_clasicas", "michelada_tradicional.jpg"),
-    ("mic_trad_gr",    "Michelada Tradicional Grande",  4.50,
+    ("mic_trad_gr",    "Michelada Tradicional Grande",  5.00,
      "Cerveza + mango + grosella + ciruela + maracuyá",
      "michelada", "micheladas_clasicas", "michelada_tradicional.jpg"),
     ("mic_sin_alc",    "Michelada Sin Alcohol",         2.50,
-     "Igual que la tradicional pero sin cerveza, base de agua mineral",
+     "Sin cerveza — base power + cola + limón",
      "michelada", "micheladas_clasicas", "michelada_sin_alcohol.jpg"),
-    # ── Micheladas Especiales ──────────────────────────────────────────────
-    ("mic_rusa",       "Michelada Rusa",                3.50,
+    # ── Micheladas Especiales — precios actualizados a $4.00 ──────────────
+    ("mic_rusa",       "Michelada Rusa",                4.00,
      "Cerveza + mango + grosella + ciruela + naranja + vodka",
      "michelada", "micheladas_especiales", "michelada_rusa.jpg"),
-    ("mic_glacial",    "Michelada Glacial",             3.50,
+    ("mic_glacial",    "Michelada Glacial",             4.00,
      "Cerveza + mango + grosella + ciruela + naranja + menta",
      "michelada", "micheladas_especiales", "michelada_glacial.jpg"),
-    ("mic_luna_azul",  "Michelada Luna Azul",           3.50,
+    ("mic_luna_azul",  "Michelada Luna Azul",           4.00,
      "Cerveza + mango + grosella + ciruela + maracuyá + curaçao azul",
      "michelada", "micheladas_especiales", "michelada_luna_azul.jpg"),
-    ("mic_luna_morada","Michelada Luna Morada",         3.50,
+    ("mic_luna_morada","Michelada Luna Morada",         4.00,
      "Cerveza + mango + grosella + ciruela + maracuyá + uva + tequila",
      "michelada", "micheladas_especiales", "michelada_luna_morada.jpg"),
-    # ── Granizados ────────────────────────────────────────────────────────
-    ("gran_pq",        "Granizado Pequeño",             1.50,
+    # ── Granizados — precio pequeño actualizado a $1.75 ───────────────────
+    ("gran_pq",        "Granizado Pequeño",             1.75,
      "10 oz — elige tu sabor",
      "granizado", "granizados", None),
     ("gran_md",        "Granizado Mediano",             2.00,
@@ -383,14 +676,14 @@ _PRODUCTOS_DEFAULT = [
      "granizado", "granizados", None),
     # ── Jugos ─────────────────────────────────────────────────────────────
     ("jugo_nat",       "Jugo Natural",                  1.25,
-     "14 oz — elige tu sabor",
+     "14 oz — elige tu sabor (Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Naranjilla)",
      "jugo",      "jugos",      "Jugo.JPG"),
-    # ── Batidos ───────────────────────────────────────────────────────────
+    # ── Batidos — solo con leche (yogurt eliminado) ───────────────────────
     ("batido_leche",   "Batido con Leche",              1.50,
-     "14 oz — elige tu sabor",
+     "14 oz con leche — elige tu sabor (Fresa, Mango, Piña, Mora, Guanábana, Mamey, Aguacate, Oreo, Guineo, Melón)",
      "batido",    "batidos",    "Batido.JPG"),
     ("batido_yogurt",  "Batido con Yogurt",             1.50,
-     "14 oz — elige tu sabor",
+     "INACTIVO — producto eliminado",
      "batido",    "batidos",    "Batido.JPG"),
     # ── Bebidas Calientes ─────────────────────────────────────────────────
     ("cafe",           "Café",                          0.75,
@@ -402,20 +695,26 @@ _PRODUCTOS_DEFAULT = [
     ("chocolate",      "Chocolate Caliente",            0.75,
      "Chocolate caliente",
      "bebida_caliente", "bebidas_calientes", "Taza_chocolate.jpg"),
-    # ── Empanadas ─────────────────────────────────────────────────────────
-    ("emp_pollo",      "Empanada de Pollo",             1.00,
-     "Empanada rellena de pollo",
+    # ── Empanadas — Carne ELIMINADA (2026-07-05) ──────────────────────────
+    ("emp_pollo",          "Empanada de Pollo",             1.00,
+     "INACTIVO — producto eliminado",
      "empanada",  "empanadas",  "empanada.jpg"),
-    ("emp_carne",      "Empanada de Carne",             1.00,
-     "Empanada rellena de carne",
+    ("emp_carne",          "Empanada de Carne",             1.00,
+     "INACTIVO — producto eliminado",
      "empanada",  "empanadas",  "empanada.jpg"),
-    ("emp_hawaiana",   "Empanada Hawaiana",             1.00,
+    ("emp_hawaiana",       "Empanada Hawaiana",             1.00,
      "Empanada estilo hawaiano",
      "empanada",  "empanadas",  "empanada.jpg"),
-    ("emp_queso",      "Empanada de Queso",             0.75,
+    ("emp_queso",          "Empanada de Queso",             0.75,
      "Empanada rellena de queso",
+     "empanada",  "empanadas",  "empanada_queso.jpg"),
+    ("emp_verde_guariche", "Empanada de Verde de Guariche", 0.75,
+     "Empanada artesanal de verde rellena de guariche",
      "empanada",  "empanadas",  "empanada.jpg"),
-    # ── Tostadas ──────────────────────────────────────────────────────────
+    ("emp_verde_pollo",    "Empanada de Verde de Pollo",    0.75,
+     "Empanada artesanal de verde rellena de pollo",
+     "empanada",  "empanadas",  "empanada.jpg"),
+    # ── Tostadas — Mixta $1.25 (corregido 2026-07-05) ─────────────────────
     ("tos_jamon",      "Tostada de Jamón",              0.75,
      "Tostada con jamón",
      "tostada",   "tostadas",   "Tostada.jpg"),
@@ -425,10 +724,24 @@ _PRODUCTOS_DEFAULT = [
     ("tos_mixta",      "Tostada Mixta",                 1.25,
      "Tostada con jamón y queso",
      "tostada",   "tostadas",   "Tostada.jpg"),
+    # ── Snacks — nuevo (2026-07-07), usado en el combo Happy Hour del domingo
+    ("galleta",        "Galleta",                       0.25,
+     "Paquete de galletas industrializadas",
+     "snack",     "snacks",     None),
 ]
 
 # Orden de visualización de los grupos en el menú del cliente
+#
+# FIX (2026-07-05): "cocteles" faltaba en esta lista. Sin este registro:
+#   - El grupo Cócteles no aparecía en el resumen de grupos del menú.
+#   - El admin NO podía ver/editar cócteles en Productos → Ver y Actualizar
+#     ni en Activar/Inactivar (ambas pantallas iteran GRUPOS_MENU_ORDEN).
+#   - El admin NO podía crear un producto nuevo en la sección Cócteles
+#     (el selector de sección en "Ingresar producto" también usa esta lista).
+# _agrupar_productos() en module_menu.py igual los mostraba al final por un
+# fallback, pero fuera de estos 3 puntos de integración quedaban invisibles.
 GRUPOS_MENU_ORDEN = [
+    ("cocteles",              "CÓCTELES"),
     ("micheladas_clasicas",   "MICHELADAS CLÁSICAS"),
     ("micheladas_especiales", "MICHELADAS ESPECIALES"),
     ("granizados",            "GRANIZADOS NATURALES"),
@@ -437,6 +750,7 @@ GRUPOS_MENU_ORDEN = [
     ("bebidas_calientes",     "BEBIDAS CALIENTES"),
     ("empanadas",             "EMPANADAS"),
     ("tostadas",              "TOSTADAS"),
+    ("snacks",                "SNACKS"),
 ]
 
 # Grupos que tienen sabores gestionables (usados por module_menu.py)
@@ -500,10 +814,11 @@ def _inicializar_sabores(c, conn):
         ],
         "jugo": [
             "Fresa", "Mango", "Piña", "Maracuyá", "Mora", "Guanábana",
+            "Naranjilla",
         ],
         "batido": [
             "Fresa", "Mango", "Piña", "Mora", "Guanábana",
-            "Mamey", "Aguacate", "Oreo",
+            "Mamey", "Aguacate", "Oreo", "Guineo", "Melón",
         ],
     }
     insertados = 0
@@ -747,77 +1062,6 @@ def registrar_repartidor(telegram_id, nombre, vehiculo=None, placa=None):
     conn.commit()
     conn.close()
     return True
-
-
-def _sincronizar_roles_delivery() -> None:
-    """
-    Sincronización automática bidireccional usuarios ↔ repartidores.
-
-    Se ejecuta en cada inicio del bot para garantizar consistencia entre las
-    dos tablas que gestionan el rol delivery. El problema surge porque el
-    panel admin tiene dos caminos de registro:
-        - Usuarios → Ingresar usuario  → escribe en 'usuarios'
-        - Delivery → Registrar         → escribe en 'repartidores'
-    Sin sincronización, un delivery registrado por un camino no aparece en el otro.
-
-    DIRECCIÓN 1: usuarios(rol='delivery') sin registro en repartidores
-        → se crea en repartidores con disponible=1
-        → el admin puede completar vehículo/placa desde el panel Delivery
-
-    DIRECCIÓN 2: repartidores sin usuario en usuarios
-        → se crea en usuarios con rol='delivery'
-        → necesario para que el bot gestione correctamente sus mensajes de texto
-    """
-    conn = get_connection()
-    c    = conn.cursor()
-    sincronizados = 0
-
-    # Dirección 1: delivery en usuarios pero no en repartidores
-    c.execute("""
-        SELECT u.telegram_id, u.nombre
-        FROM usuarios u
-        LEFT JOIN repartidores r ON u.telegram_id = r.telegram_id
-        WHERE u.rol = 'delivery' AND u.activo = 1 AND r.telegram_id IS NULL
-    """)
-    for row in c.fetchall():
-        try:
-            conn.execute(
-                "INSERT OR IGNORE INTO repartidores (telegram_id, nombre, disponible) "
-                "VALUES (?, ?, 1)",
-                (row["telegram_id"], row["nombre"] or "Repartidor")
-            )
-            sincronizados += 1
-            logger.info(
-                f"[DB] Sync delivery→repartidores: {row['telegram_id']} ({row['nombre']})"
-            )
-        except Exception as e:
-            logger.warning(f"[DB] No se pudo sincronizar {row['telegram_id']}: {e}")
-
-    # Dirección 2: repartidores sin usuario en usuarios
-    c.execute("""
-        SELECT r.telegram_id, r.nombre
-        FROM repartidores r
-        LEFT JOIN usuarios u ON r.telegram_id = u.telegram_id
-        WHERE u.telegram_id IS NULL
-    """)
-    for row in c.fetchall():
-        try:
-            conn.execute(
-                "INSERT OR IGNORE INTO usuarios (telegram_id, nombre, rol) "
-                "VALUES (?, ?, 'delivery')",
-                (row["telegram_id"], row["nombre"] or "Repartidor")
-            )
-            sincronizados += 1
-            logger.info(
-                f"[DB] Sync repartidores→usuarios: {row['telegram_id']} ({row['nombre']})"
-            )
-        except Exception as e:
-            logger.warning(f"[DB] No se pudo crear usuario para {row['telegram_id']}: {e}")
-
-    if sincronizados > 0:
-        conn.commit()
-        logger.info(f"[DB] Sincronización delivery completada: {sincronizados} registro(s).")
-    conn.close()
 
 def get_repartidor(telegram_id):
     conn = get_connection()

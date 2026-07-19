@@ -51,6 +51,20 @@ _GRUPO_A_CAT = {
     "batidos":         "batido",
 }
 
+# Emoji representativo de cada grupo — usado SOLO en el resumen de grupos
+# (get_menu_grupos_para_ia). Grupos no listados aquí usan un emoji genérico.
+_EMOJI_GRUPO = {
+    "cocteles":              "🍸",
+    "micheladas_clasicas":   "🍺",
+    "micheladas_especiales": "🌟",
+    "granizados":            "❄️",
+    "jugos":                 "🥤",
+    "batidos":               "🥛",
+    "bebidas_calientes":     "☕",
+    "empanadas":             "🥟",
+    "tostadas":              "🍞",
+}
+
 
 # ─────────────────────────────────────────────
 # HELPERS INTERNOS
@@ -297,6 +311,41 @@ def get_menu_texto_para_ia() -> str:
 
         lineas.append("")
 
+    return "\n".join(lineas)
+
+
+def get_menu_grupos_para_ia() -> str:
+    """
+    Resumen del menú SOLO por grupos, con emoji — una línea por grupo.
+    NO incluye precios, ni rangos, ni sabores, ni el detalle de cada producto.
+
+    USO: se inyecta cuando el cliente pide "el menú" de forma genérica
+    (ej: "menú", "carta", "menú completo", "qué tienen"). Reemplaza el
+    envío del listado exhaustivo de productos y sabores — ese detalle
+    (incluidos los precios) solo se muestra cuando el cliente pide una
+    categoría específica (ej: "menú granizados"), vía get_seccion_para_ia()
+    + carrusel de fotos.
+
+    Lee 100% desde la BD (solo productos activos) — nunca incluye
+    productos desactivados (ej: Empanada de Pollo, Batido con Yogurt),
+    y refleja automáticamente cualquier grupo nuevo (ej: Cócteles) sin
+    necesidad de tocar este archivo, siempre que esté en GRUPOS_MENU_ORDEN.
+    """
+    agrupado = _agrupar_productos(solo_activos=True)
+
+    lineas = ["🍽️ *MENÚ RODAVI BAR*", ""]
+    for grupo, productos in agrupado.items():
+        if not productos:
+            continue
+        emoji  = _EMOJI_GRUPO.get(grupo, "🔸")
+        nombre = _nombre_grupo(grupo)
+        lineas.append(f"{emoji} {nombre}")
+
+    lineas.append("")
+    lineas.append(
+        "Pídeme el detalle de la sección que quieras ver, por ejemplo: "
+        "\"menú granizados\" o \"menú cócteles\" 😊"
+    )
     return "\n".join(lineas)
 
 

@@ -154,8 +154,8 @@ Da cifras cuando te preguntan cifras. Señala problemas sin rodeos. Emojis con m
 
 SABORES POR CATEGORÍA (para toggle_sabor — nombres exactos):
   granizado: Coco, Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Café, Chocolate, Tamarindo
-  jugo:      Fresa, Mango, Piña, Maracuyá, Mora, Guanábana
-  batido:    Fresa, Mango, Piña, Mora, Guanábana, Mamey, Aguacate, Oreo
+  jugo:      Fresa, Mango, Piña, Maracuyá, Mora, Guanábana, Naranjilla
+  batido:    Fresa, Mango, Piña, Mora, Guanábana, Mamey, Aguacate, Oreo, Guineo, Melón
 
 PROTOCOLO PARA ACCIONES CRÍTICAS (cambiar_precio / toggle_* / enviar_broadcast_clientes):
   1. Llama la tool correspondiente.
