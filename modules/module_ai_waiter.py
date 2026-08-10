@@ -91,7 +91,31 @@ def _crear_cliente_chat():
                 "  → Añade GROQ_API_KEY=gsk_... a tu archivo .env"
             )
         from groq import Groq
-        cliente = Groq(api_key=GROQ_API_KEY)
+        # FIX (2026-08-05) — "doble reintento" que colgaba el bot ante un
+        # proveedor lento/saturado:
+        #
+        # SÍNTOMA EN PRODUCCIÓN (probando NVIDIA NIM, pero el bug aplica a
+        # CUALQUIER proveedor OpenAI-compatible, incluido Groq): una sola
+        # respuesta al cliente tardaba varios MINUTOS o dejaba el bot
+        # "colgado" sin responder, incluso viendo en el log
+        # "[AI] ... backoff ... intento X/4" de nuestro propio código.
+        #
+        # CAUSA RAÍZ: tanto el SDK de Groq como el de OpenAI (usado para
+        # proveedores genéricos) traen POR DEFECTO su propio timeout largo
+        # (hasta 10 minutos) y sus propios reintentos internos (hasta 2)
+        # ANTES de que la excepción llegue siquiera a nuestro código. Eso se
+        # sumaba a los 4 reintentos con backoff exponencial que YA hace
+        # _llamar_ai_con_backoff() — dos sistemas de reintento apilados,
+        # multiplicando el tiempo total de espera hasta 20-30+ minutos en el
+        # peor caso, exactamente el "cuelgue" reportado.
+        #
+        # FIX: fijar un timeout corto (25s — más que suficiente para una
+        # respuesta de chat normal, incluso con backoff/escalamiento de
+        # tokens) y max_retries=0 para que la librería falle RÁPIDO ante
+        # cualquier problema y sea SIEMPRE _llamar_ai_con_backoff() quien
+        # decide si reintentar, con qué espera, y cuándo rendirse — un solo
+        # sistema de reintento, no dos apilados.
+        cliente = Groq(api_key=GROQ_API_KEY, timeout=25.0, max_retries=0)
         _modelo = GROQ_MODEL
         logger.info(f"[AI] Proveedor chat: Groq — modelo: {_modelo}")
     else:
@@ -106,7 +130,13 @@ def _crear_cliente_chat():
                 "  → Obtén la clave en https://aistudio.google.com/apikey"
             )
         from openai import OpenAI
-        cliente = OpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL)
+        # Ver comentario detallado en la rama Groq de esta misma función
+        # (FIX 2026-08-05) — mismo fix aplicado aquí porque el problema es
+        # de la librería `openai`, no de un proveedor específico. Aplica a
+        # Gemini, NVIDIA NIM, DeepSeek, o cualquier otro proveedor genérico
+        # que se configure vía AI_PROVIDER/AI_API_KEY/AI_BASE_URL.
+        cliente = OpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL,
+                         timeout=25.0, max_retries=0)
         _modelo = AI_MODEL
         nombre_proveedor = _detectar_nombre_proveedor(AI_BASE_URL)
         logger.info(f"[AI] Proveedor chat: {nombre_proveedor} — modelo: {_modelo}")
@@ -277,6 +307,66 @@ def _es_sin_saldo(error) -> bool:
 
 
 # ─────────────────────────────────────────────
+# SOLICITUD DEMASIADO GRANDE PARA EL LÍMITE TPM — NO RECUPERABLE CON
+# REINTENTOS TAL CUAL (2026-07-30)
+#
+# BUG DETECTADO EN PRODUCCIÓN: Groq devuelve 413 "Request too large...
+# tokens per minute (TPM)" cuando UNA SOLA solicitud (prompt + max_tokens
+# reservado) ya supera el límite de tokens por minuto del tier gratuito
+# para el modelo (8000 TPM para openai/gpt-oss-120b en este proyecto). A
+# diferencia de un 429 por ráfaga de tráfico, este error se repite
+# EXACTAMENTE IGUAL en cada reintento — el código anterior lo trataba
+# como reintentable genérico (APIStatusError) y gastaba los 4 intentos
+# con backoff completo (varios segundos) para terminar fallando de todas
+# formas, dejando al cliente sin respuesta y sumando a la percepción de
+# lentitud del bot.
+# ─────────────────────────────────────────────
+
+class _SolicitudMuyGrandeError(Exception):
+    """Señala que una sola solicitud ya supera el límite de tokens por minuto del proveedor."""
+    pass
+
+
+def _es_solicitud_muy_grande(error) -> bool:
+    """
+    Retorna True SOLO si el error es un 413 "Request too large" — es decir,
+    UNA sola solicitud (prompt + max_tokens reservado) ya excede el límite
+    de tokens por minuto (TPM) por sí sola. Este caso NO se resuelve
+    reintentando con los mismos parámetros: la solicitud necesita ser más
+    chica desde el próximo turno.
+
+    FIX (2026-08-06) — BUG REAL EN PRODUCCIÓN: el chequeo anterior también
+    disparaba con la frase genérica "tokens per minute" en el texto del
+    error, sin verificar el status_code. Eso causaba que un 429 legítimo de
+    RÁFAGA ("Rate limit reached ... on tokens per minute (TPM): Limit
+    12000, Used 8978, Requested 5919. Please try again in 14.485s") se
+    clasificara como "solicitud demasiado grande — no reintentar", cuando
+    en realidad Groq mismo indicaba cuántos segundos esperar para que
+    funcionara. El cliente vio "tu pedido se puso un poco largo" en medio
+    de una conversación normal, con el pedido perdido, cuando el problema
+    real era solo esperar unos segundos.
+
+    Ambos mensajes de Groq incluyen la frase "tokens per minute (TPM)" —
+    la diferencia real está en el status_code (413 vs 429) y en si el
+    mensaje trae "Used"/"Requested" (ráfaga, reintentable) o es la
+    solicitud completa la que excede el límite (413, "Request too large").
+    Por eso ahora se exige status_code==413 O la frase específica
+    "request too large" (firma real del 413) — nunca la frase genérica
+    "tokens per minute" sola, que aparece en AMBOS tipos de error.
+    """
+    status = getattr(error, "status_code", None)
+    if status == 413:
+        return True
+    if status == 429:
+        # Un 429 SIEMPRE es de ráfaga/cuota — nunca "solicitud individual
+        # demasiado grande" (eso es exclusivamente 413). Se deja que el
+        # flujo normal de _ERRORES_REINTENTABLES lo maneje con backoff.
+        return False
+    texto = str(error).lower()
+    return "request too large" in texto
+
+
+# ─────────────────────────────────────────────
 # "THINKING MODE" — desactivar en proveedores que lo activan por defecto
 # (2026-07-13, experimental)
 #
@@ -356,13 +446,91 @@ def _es_modelo_razonador(modelo: str) -> bool:
 
 
 if _es_modelo_razonador(_AI_MODEL):
-    _MAX_TOKENS_INICIAL    = 1300
-    _MAX_TOKENS_INCREMENTO = 500
-    _MAX_TOKENS_TOPE       = 2500
+    # FIX (2026-07-30): con reasoning_effort="low" (ver más abajo en este
+    # archivo, _REASONING_EFFORT_GPT_OSS) el modelo ya NO gasta tantos
+    # tokens invisibles "pensando" antes de responder — el presupuesto de
+    # 1300/2500 que se fijó el 2026-07-16 estaba calibrado para
+    # reasoning_effort="medium" (el valor por defecto de Groq cuando no
+    # se especifica nada). Mantener ese presupuesto alto con "low" ya
+    # activo solo reserva tokens de más en cada solicitud sin necesidad.
+    #
+    # CONSECUENCIA REAL EN PRODUCCIÓN: ese exceso reservado (max_tokens
+    # cuenta como parte del total de tokens de la solicitud para el
+    # límite de Groq) empujó una solicitud normal a superar el límite de
+    # 8000 TPM (tokens por minuto) del tier gratuito para este modelo —
+    # error 413 "Request too large", el pedido del cliente se perdió por
+    # completo tras agotar los 4 reintentos.
+    #
+    # Se vuelve a un presupuesto conservador, cercano al que usan los
+    # modelos NO razonadores (_MAX_TOKENS_INICIAL=700 más arriba), con un
+    # margen ligeramente mayor porque gpt-oss puede generar resúmenes de
+    # carrito algo más largos incluso con razonamiento bajo.
+    #
+    # AJUSTE (2026-07-31): bajado de 900/1700 a 750/1400 — en producción,
+    # incluso con 900 reservados, solicitudes de conversaciones ya
+    # avanzadas seguían llegando a 8133-8269 tokens totales (por encima
+    # del límite de 8000). Ver también la reducción de _VENTANA_RECIENTE/
+    # _UMBRAL_COMPRESION en la sección de compresión de historial — ambos
+    # cambios atacan el mismo problema desde ángulos distintos (tokens de
+    # salida reservados vs. tokens de historial enviados).
+    _MAX_TOKENS_INICIAL    = 750
+    _MAX_TOKENS_INCREMENTO = 250
+    _MAX_TOKENS_TOPE       = 1400
     logger.info(
-        f"[AI] Modelo razonador detectado ({_AI_MODEL}) — presupuesto de "
-        f"tokens elevado: inicial={_MAX_TOKENS_INICIAL}, "
+        f"[AI] Modelo razonador detectado ({_AI_MODEL}) con "
+        f"reasoning_effort bajo — presupuesto de tokens conservador para "
+        f"no superar el límite TPM de Groq: inicial={_MAX_TOKENS_INICIAL}, "
         f"tope={_MAX_TOKENS_TOPE}."
+    )
+
+
+# ─────────────────────────────────────────────
+# REASONING_EFFORT — reducir "pensamiento" invisible en gpt-oss (2026-07-24)
+#
+# CAUSA DE LENTITUD CONFIRMADA EN PRODUCCIÓN: openai/gpt-oss-120b (y 20b)
+# generan tokens de razonamiento internos ANTES de la respuesta visible.
+# Si no se especifica lo contrario, Groq usa reasoning_effort="medium"
+# para estos modelos — ese razonamiento invisible consume el mismo
+# presupuesto de max_tokens que la respuesta final, y es la causa
+# principal de la lentitud reportada por José. El problema se agrava
+# porque cada corte por longitud (finish_reason='length') dispara un
+# reintento completo (ver _llamar_ai_con_backoff) que vuelve a pagar el
+# mismo costo de razonamiento invisible desde cero — el fix del
+# 2026-07-16 (subir _MAX_TOKENS_INICIAL/_MAX_TOKENS_TOPE) solo le daba
+# más espacio al modelo para seguir "pensando", no atacaba la causa.
+#
+# FIX: fijar reasoning_effort="low" en cada llamada a un modelo gpt-oss
+# vía Groq. Es un parámetro nativo y oficialmente soportado por la API de
+# Groq para openai/gpt-oss-20b y openai/gpt-oss-120b (confirmado en
+# console.groq.com/docs/reasoning) — no requiere extra_body ni ningún
+# paquete nuevo, se envía como kwarg directo en chat.completions.create().
+# No aplica a otros proveedores ni a modelos de Groq fuera de esta
+# familia (_es_modelo_razonador ya filtra eso).
+#
+# Si en el futuro "low" resulta demasiado agresivo (fallos de formato en
+# el resumen del carrito, ver principio de "Model selection matters for
+# formatting compliance" en la memoria del proyecto), probar "medium"
+# como punto intermedio antes de descartar el modelo por completo.
+# ─────────────────────────────────────────────
+
+_REASONING_EFFORT_GPT_OSS = "low"
+
+
+def _reasoning_effort_llamada() -> str | None:
+    """
+    Retorna el valor de reasoning_effort a enviar en la llamada, o None si
+    no aplica (proveedor distinto de Groq, o modelo que no es de la
+    familia gpt-oss — ver _es_modelo_razonador()).
+    """
+    if AI_PROVIDER == "groq" and _es_modelo_razonador(_AI_MODEL):
+        return _REASONING_EFFORT_GPT_OSS
+    return None
+
+
+if _reasoning_effort_llamada():
+    logger.info(
+        f"[AI] reasoning_effort='{_REASONING_EFFORT_GPT_OSS}' aplicado a "
+        f"{_AI_MODEL} para reducir latencia por razonamiento invisible."
     )
 
 
@@ -571,10 +739,23 @@ def _construir_menu_inteligente(mensaje: str, historial: list) -> str:
 
 # ─────────────────────────────────────────────
 # COMPRESIÓN DE HISTORIAL
+#
+# FIX (2026-07-31) — ventana reducida de 6→4 msgs y umbral de 8→6:
+# En producción se confirmó que el tamaño de la solicitud a Groq crece
+# con cada turno de una misma conversación (dos mensajes consecutivos del
+# mismo cliente pidieron 8133 y luego 8269 tokens — ambos por encima del
+# límite de 8000 TPM de openai/gpt-oss-120b en el tier gratuito). Reducir
+# solo el max_tokens de salida (fix anterior, mismo día) no es suficiente
+# por sí solo si la conversación se alarga — el historial sin comprimir
+# es la otra pieza que crece sin control. Una ventana más chica limita
+# cuánto puede crecer el tamaño de la solicitud en conversaciones largas,
+# a costa de comprimir el historial un poco antes (menos contexto crudo,
+# más resumen). Si en el futuro se reporta que la IA "olvida" detalles de
+# hace 3-4 mensajes, este es el primer lugar a revisar.
 # ─────────────────────────────────────────────
 
-_VENTANA_RECIENTE = 6   # turnos recientes que siempre se envían completos (3 turnos = 6 msgs)
-_UMBRAL_COMPRESION = 8  # comprimir solo cuando el historial supera este límite
+_VENTANA_RECIENTE = 4   # turnos recientes que siempre se envían completos (2 turnos = 4 msgs)
+_UMBRAL_COMPRESION = 6  # comprimir solo cuando el historial supera este límite
 
 _cache_compresion: dict[str, str] = {}
 
@@ -616,12 +797,16 @@ def _comprimir_historial(msgs_antiguos: list) -> str | None:
     )
 
     try:
-        response = _ai_client.chat.completions.create(
+        kwargs_compresion = dict(
             model=_AI_MODEL,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=80,
             temperature=0.2,
         )
+        _reasoning_compresion = _reasoning_effort_llamada()
+        if _reasoning_compresion:
+            kwargs_compresion["reasoning_effort"] = _reasoning_compresion
+        response = _ai_client.chat.completions.create(**kwargs_compresion)
         resumen = response.choices[0].message.content.strip()
         _cache_compresion[clave] = resumen
         logger.debug(f"[HISTORIAL] Comprimido {len(msgs_antiguos)} msgs → '{resumen[:60]}...'")
@@ -766,6 +951,17 @@ def chat_with_ai(
             "Por favor escribe *hablar con el administrador* para que te "
             "atienda directamente mientras lo resolvemos."
         )
+    except _SolicitudMuyGrandeError:
+        # Ya se registró el detalle técnico en _llamar_ai_con_backoff().
+        # No depende de tráfico ni se resuelve esperando el mismo turno —
+        # necesita que el próximo turno tenga menos contexto (ocurre solo
+        # en conversaciones ya largas). Mensaje distinto para diferenciarlo
+        # en los reportes de conversación si José necesita investigarlo.
+        return (
+            "Disculpa, tu pedido se puso un poco largo para procesarlo de "
+            "una sola vez 😅 ¿Puedes repetirme solo lo último que me "
+            "dijiste, en un mensaje más corto?"
+        )
     except Exception as e:
         logger.error(f"[AI] Error definitivo tras {_MAX_INTENTOS} intentos: {e}")
         return "Disculpa, tuve un problema técnico. ¿Me repites tu mensaje? 😊"
@@ -835,6 +1031,29 @@ def _llamar_ai_con_backoff(messages: list) -> str:
     ultimo_error      = None
     max_tokens_actual = _MAX_TOKENS_INICIAL
     extra_body        = _extra_body_llamada()
+    reasoning_effort  = _reasoning_effort_llamada()
+
+    # ── Medición aproximada de tokens ANTES de llamar (2026-07-31) ─────────
+    # No reemplaza el conteo real del proveedor (que incluye el propio
+    # nombre del modelo, overhead de formato de mensajes, etc.) — es una
+    # estimación gruesa (≈4 caracteres por token, regla general válida
+    # para español/inglés) solo para diagnóstico. Antes de este fix, la
+    # única forma de saber el tamaño real de una solicitud era esperar a
+    # que Groq la rechazara con un 413 y leer el número en el mensaje de
+    # error. Con este log, cualquier acercamiento al límite de 8000 TPM
+    # queda visible ANTES de que ocurra el error, permitiendo ajustar
+    # _MAX_TOKENS_INICIAL, _VENTANA_RECIENTE o el SYSTEM_PROMPT con datos
+    # reales en vez de conjeturas.
+    _chars_prompt   = sum(len(m.get("content") or "") for m in messages)
+    _tokens_estimados = _chars_prompt // 4
+    _tokens_totales_est = _tokens_estimados + max_tokens_actual
+    nivel_log = logging.WARNING if _tokens_totales_est > 6500 else logging.DEBUG
+    logger.log(
+        nivel_log,
+        f"[AI] Solicitud estimada: ~{_tokens_estimados} tokens de prompt + "
+        f"{max_tokens_actual} reservados = ~{_tokens_totales_est} tokens totales "
+        f"(límite TPM del proveedor: revisar si supera ~7000-8000)."
+    )
 
     for intento in range(1, _MAX_INTENTOS + 1):
         try:
@@ -846,6 +1065,8 @@ def _llamar_ai_con_backoff(messages: list) -> str:
             )
             if extra_body:
                 kwargs_llamada["extra_body"] = extra_body
+            if reasoning_effort:
+                kwargs_llamada["reasoning_effort"] = reasoning_effort
             response = _ai_client.chat.completions.create(**kwargs_llamada)
 
             choice        = response.choices[0]
@@ -918,6 +1139,26 @@ def _llamar_ai_con_backoff(messages: list) -> str:
         except _ERRORES_REINTENTABLES as e:
             ultimo_error = e
             es_429       = 'RateLimitError' in type(e).__name__
+
+            # ── Solicitud demasiado grande para el límite TPM — fallar ─────
+            # rápido, no reintentar. Ver comentario en
+            # _es_solicitud_muy_grande(): reintentar con los mismos
+            # parámetros produce EXACTAMENTE el mismo 413 las 4 veces —
+            # es puro desperdicio de tiempo de respuesta. Se revisa ANTES
+            # que _es_sin_saldo() por prioridad de diagnóstico, aunque
+            # ambos son mutuamente excluyentes en la práctica.
+            if _es_solicitud_muy_grande(e):
+                logger.error(
+                    "[AI] SOLICITUD DEMASIADO GRANDE PARA EL LÍMITE TPM DEL "
+                    "PROVEEDOR — no se reintenta. Esto ocurre cuando el "
+                    "prompt (system + menú + carrito + historial) más el "
+                    "max_tokens reservado superan el límite de tokens por "
+                    "minuto del tier gratuito para este modelo. Si se "
+                    "repite con frecuencia, considera reducir "
+                    "_MAX_TOKENS_INICIAL o acortar el system prompt/menú "
+                    f"inyectado. Detalle: {e}"
+                )
+                raise _SolicitudMuyGrandeError(str(e)) from e
 
             # ── Saldo insuficiente (402) — fallar rápido, no reintentar ────
             # Ver comentario en _es_sin_saldo(). No depende de es_429: el
@@ -1005,6 +1246,17 @@ def _extraer_retry_after(error) -> float | None:
 
     try:
         m = re.search(r"retryDelay['\"]?\s*:\s*['\"]?(\d+(?:\.\d+)?)s", str(error))
+        if m:
+            return float(m.group(1))
+    except Exception:
+        pass
+
+    # Formato de Groq: "Please try again in 14.485s." — sin esto, un 429 de
+    # ráfaga con espera sugerida larga (>tope del backoff exponencial) podía
+    # agotar los reintentos antes de que la ventana de tokens/minuto se
+    # liberara realmente. Ver fix 2026-08-06 en _es_solicitud_muy_grande().
+    try:
+        m = re.search(r"try again in\s+(\d+(?:\.\d+)?)s", str(error), re.IGNORECASE)
         if m:
             return float(m.group(1))
     except Exception:

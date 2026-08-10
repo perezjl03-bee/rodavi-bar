@@ -906,6 +906,18 @@ _UPSELL_GUARICHE = {
 }
 
 # Regla especial de upgrade (no usa categorías, compara nombres)
+#
+# FIX (2026-07-20): el campo "mensaje" quedó hardcodeado con "$1.50 más" —
+# cuando José subió el precio de la Michelada Tradicional Grande, la
+# diferencia real con la Pequeña pasó a $2.00 pero este texto nunca se
+# actualizó. El resumen final SÍ calculaba el total correcto desde el
+# catálogo (get_resumen_carrito() nunca usó este campo), pero el mensaje
+# de upsell que el cliente veía antes de aceptar el cambio mostraba una
+# cifra incorrecta. Ver _mensaje_upgrade_tradicional() más abajo — ahora
+# el mensaje se construye dinámicamente desde el precio real del catálogo
+# en cada llamada, así nunca vuelve a desincronizarse si el precio cambia
+# de nuevo. El campo "mensaje" de este dict queda sin uso (se conserva
+# solo por referencia/documentación del texto base).
 _UPSELL_UPGRADE = {
     "id":                    "upgrade_tradicional",
     "producto_trigger_norm": "michelada tradicional peque",   # substr normalizado
@@ -922,6 +934,62 @@ def _normalizar_simple(texto: str) -> str:
     for k, v in reemplazos.items():
         t = t.replace(k, v)
     return t
+
+
+def _precio_producto_catalogo(alias_busqueda: str) -> float | None:
+    """
+    Busca el precio actual de un producto en el catálogo de module_cart.py
+    por alias exacto (normalizado). Se usa para mantener sincronizados los
+    mensajes de upsell con el precio real, evitando que queden desactualizados
+    si el admin cambia precios en el futuro.
+
+    FIX (2026-07-20): el mensaje de upgrade de michelada ofrecía "$1.50 más"
+    cuando la diferencia real ya era $2.00 tras una subida de precio de la
+    Grande que nunca se reflejó en ese texto hardcodeado. Esta función
+    permite que cualquier mensaje de marketing calcule precios/diferencias
+    en tiempo real desde la fuente única de verdad (CATALOGO en
+    module_cart.py) en vez de repetir números fijos que se desactualizan.
+
+    Importación lazy (dentro de la función) para evitar cualquier riesgo de
+    ciclo de importación entre module_marketing.py y module_cart.py.
+    """
+    try:
+        from modules.module_cart import CATALOGO, normalizar
+    except Exception:
+        return None
+    alias_norm = normalizar(alias_busqueda)
+    for producto in CATALOGO:
+        for alias in producto["nombres"]:
+            if normalizar(alias) == alias_norm:
+                return producto["precio"]
+    return None
+
+
+def _mensaje_upgrade_tradicional() -> str:
+    """
+    Construye el mensaje del upsell Pequeña→Grande con la diferencia de
+    precio SIEMPRE calculada desde el catálogo real (module_cart.py),
+    nunca hardcodeada como texto fijo.
+
+    Si por alguna razón no se pueden obtener ambos precios (ej: catálogo
+    modificado de forma inesperada), se usa un mensaje de respaldo sin
+    monto — es preferible omitir la cifra a arriesgarse a mostrar un
+    número incorrecto al cliente.
+    """
+    precio_pq = _precio_producto_catalogo("michelada tradicional pequena")
+    precio_gr = _precio_producto_catalogo("michelada tradicional grande")
+    if precio_pq is not None and precio_gr is not None and precio_gr > precio_pq:
+        diferencia = precio_gr - precio_pq
+        return (
+            f"🍺 Por solo ${diferencia:.2f} más te llevás la Michelada Tradicional "
+            f"Grande — ¡casi el doble de contenido para refrescar más tu tarde! "
+            f"¿Te la cambio?"
+        )
+    return (
+        "🍺 ¿Sabías que puedes llevarte la Michelada Tradicional Grande por "
+        "un poco más? ¡Casi el doble de contenido para refrescar más tu "
+        "tarde! ¿Te la cambio?"
+    )
 
 
 def get_sugerencia_directa(telegram_id: str) -> str:
@@ -960,7 +1028,7 @@ def get_sugerencia_directa(telegram_id: str) -> str:
     if uid not in mostradas:
         if any(trigger in n for n in nombres):
             if not any("grande" in n and "tradicional" in n for n in nombres):
-                candidatas.append((0, uid, _UPSELL_UPGRADE["mensaje"]))
+                candidatas.append((0, uid, _mensaje_upgrade_tradicional()))
 
     # ── Reglas de categoría ────────────────────────────────────────
     for regla in _REGLAS_UPSELL:
@@ -1724,24 +1792,61 @@ def get_mensaje_promo_dia() -> str:
         return ""
 
 
+_DIAS_ES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+
+
+def _texto_ancla_dia_actual() -> str:
+    """
+    Genera la línea de anclaje con el día/fecha REAL del sistema, en
+    mayúsculas para que resalte como hecho no negociable.
+
+    FIX (2026-07-30) — causa raíz de que la IA aceptara que "hoy es
+    miércoles" cuando el cliente lo afirmó en su propio mensaje, siendo en
+    realidad jueves: el contexto de promo nunca le decía a la IA qué día
+    es hoy — solo el nombre comercial de la promo activa (ej. "Combo del
+    Jueves"), que la IA puede malinterpretar o de plano ignorar. Sin un
+    hecho explícito con el que contrastar, la IA no tenía forma de saber
+    que el cliente se equivocaba, y terminó inventando además un rango de
+    días ("válida de jueves a viernes") que no existe en ninguna promo.
+
+    Se expone como función aparte (no solo dentro de
+    get_contexto_promo_para_ia) para poder reutilizarla en el futuro si
+    algún otro contexto de la IA necesita el mismo anclaje de fecha.
+    """
+    ahora = datetime.now()
+    return f"HOY ES {_DIAS_ES[ahora.weekday()].upper()} ({ahora.strftime('%d/%m/%Y')})."
+
+
 def get_contexto_promo_para_ia() -> str:
     """
     Genera el bloque de contexto de promo para inyectar al prompt de la IA.
 
-    Distingue dos situaciones para que la IA responda correctamente:
+    SIEMPRE incluye primero el día/fecha real del sistema ("HOY ES...") —
+    ver _texto_ancla_dia_actual() — independientemente de si hay o no una
+    promo activa. Este hecho es el ancla que le permite a la IA detectar y
+    corregir cualquier afirmación incorrecta del cliente sobre qué día es
+    hoy, en vez de aceptarla sin poder contrastarla contra nada.
+
+    Distingue tres situaciones para que la IA responda correctamente:
+        Sin promo hoy                       → solo el ancla de fecha, para
+                                               que la IA sepa que no debe
+                                               inventar ninguna promo.
         PROMO ACTIVA HOY (disponible ahora) → promo dentro del horario, ofrecer al cliente.
         PROMO HOY (FUERA DE HORARIO)        → promo del día pero fuera de su ventana horaria.
 
-    Si no hay promo hoy, retorna cadena vacía.
+    A diferencia de la versión anterior, esta función YA NO retorna cadena
+    vacía cuando no hay promo — el ancla de fecha debe llegar a la IA en
+    todos los casos.
     """
+    ancla = _texto_ancla_dia_actual()
     msg = get_mensaje_promo_dia()   # solo verifica día, no hora
     if not msg:
-        return ""
+        return f"{ancla} No hay ninguna promoción activa hoy."
     activa_ahora = _get_promo_dia_actual(verificar_hora=True) is not None
     if activa_ahora:
-        return f"PROMO ACTIVA HOY (disponible ahora): {msg}"
+        return f"{ancla} PROMO ACTIVA HOY (disponible ahora): {msg}"
     else:
-        return f"PROMO HOY (FUERA DE HORARIO — todavía no disponible): {msg}"
+        return f"{ancla} PROMO HOY (FUERA DE HORARIO — todavía no disponible): {msg}"
 
 
 def get_promo_y_descuento_para_carrito(carrito: list) -> tuple:
@@ -2000,6 +2105,23 @@ def formatear_total_con_promo(carrito: list, total_bruto: float) -> tuple[str, f
         f"✅ Total a cobrar: ${total_real:.2f}"
     )
     return bloque, total_real
+
+
+def get_promo_combo_cantidad_info() -> dict | None:
+    """
+    Retorna la promo de tipo 'combo_cantidad' activa para el día actual,
+    o None. Simétrica a get_promo_nxm_info() — mismo patrón.
+
+    Usada por handler_texto.py (_detectar_sabores_mal_distribuidos) para
+    verificar que el carrito no tenga la cantidad de un combo repartida
+    incorrectamente entre sabores antes de mostrar el RESUMEN FINAL.
+
+    Verifica hora (verificar_hora=True) para respetar ventanas horarias.
+    """
+    promo = _get_promo_dia_actual(verificar_hora=True)
+    if promo and promo.get("tipo") == "combo_cantidad":
+        return promo
+    return None
 
 
 def get_promo_nxm_info() -> dict | None:

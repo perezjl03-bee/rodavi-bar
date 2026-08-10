@@ -1,5 +1,5 @@
 # INTEGRACIONES.md — Mapa de integraciones entre módulos
-# RODAVI BAR Bot — Última actualización: 2026-07-11
+# RODAVI BAR Bot — Última actualización: 2026-07-20
 #
 # PROPÓSITO: Guía de referencia para Claude en CADA sesión.
 # ANTES de modificar cualquier archivo, verificar que todos los puntos
@@ -37,6 +37,12 @@ if query.data.startswith("rpt_"):
     await handle_reportes_callback(update, context)
     return
 ```
+
+Desde 2026-07-16, el bloque `metodo_pago_bar|efectivo` importa y usa
+`formatear_total_con_promo()` de `module_marketing.py` — ver sección
+"Fix: descuento de promo ausente en el mensaje de pago en efectivo" más
+abajo. Requiere `import re` y `get_carrito` (de `module_cart.py`) al
+inicio del archivo.
 
 ---
 
@@ -291,6 +297,23 @@ no está vacío, `respuesta` se reemplaza por `get_resumen_carrito(...)` antes d
 `_forzar_formato_promo_en_resumen()`. Ver detalle completo en la sección
 "Fix: RESUMEN de la IA incompleto y línea de Total rota" al final de este documento.
 
+**ACTUALIZADO 2026-07-16:** este comportamiento cambió de raíz — ver sección
+"Fix: duplicación de cantidades al reconstruir el carrito desde el RESUMEN"
+más abajo. Ya NO se llama a `parsear_resumen_y_construir_carrito()` cuando
+el carrito acumulado turno a turno ya tiene ítems — solo se usa como
+respaldo cuando el carrito está vacío.
+
+### Red de seguridad — ítems pendientes bloquean el RESUMEN
+### (obligatorio desde 2026-07-14 — ver sección propia más abajo)
+
+Tanto en el bloque de RESUMEN FINAL como en el SAFETY NET, después de que
+el carrito queda reconstruido/confirmado, se llama a
+`get_items_pendientes(telegram_id)` (module_cart.py). Si retorna una lista
+no vacía, el resumen de la IA se descarta por completo y se le pide al
+cliente el dato faltante (sabor/tamaño) — nunca se avanza el estado a
+`esperando_confirmacion_pedido` con ítems ambiguos. Ver detalle en
+"Fix: resumen con ítems pendientes (sabor/tamaño) enviado igual" más abajo.
+
 ---
 
 ## handler_media.py — handle_foto()
@@ -309,6 +332,14 @@ desde handler_texto.py para el comprobante anticipado).
 
 `notificar_foto_admin()` (multi-admin): admin principal recibe foto + botones;
 admins secundarios reciben copia sin botones.
+
+`_caption_con_promo()` en este archivo ya calculaba el descuento de promo
+correctamente para transferencia/QR desde su creación — fue el MODELO que
+se usó para corregir el mismo problema en el flujo de efectivo (ver
+"Fix: descuento de promo ausente en el mensaje de pago en efectivo" más
+abajo). Si se agrega un nuevo canal de notificación de pago al admin en el
+futuro, replicar este mismo patrón (nunca mostrar "Total: $X" a secas si
+puede haber una promo activa).
 
 ---
 
@@ -354,6 +385,11 @@ iniciar_scheduler_marketing(app)   # promo viernes 16:00, recovery carrito 15min
                                     # sorteo automático de fin de mes
 iniciar_scheduler_copiloto(app)    # alertas cada 30min en horario 14-00h
 ```
+
+**Nota (2026-07-17):** las alertas del copiloto (`_job_alertas_proactivas`)
+son consultas SQL directas — NO llaman a la IA, no consumen tokens del
+proveedor configurado. Solo el "Informe IA ejecutivo" manual desde
+`/reportes` (`analizar_con_ia()` en module_reports.py) consume tokens.
 
 ---
 
@@ -405,6 +441,10 @@ Incluye estados de delivery y facturación domicilio:
 | Estado texto        | module_admin.py      | handle_admin_mensaje "copiloto_activo"     |
 | Scheduler alertas   | main_bot.py          | iniciar_scheduler_copiloto(app)            |
 
+Las alertas del copiloto NO usan la IA (ver nota en sección main_bot.py
+más arriba) — solo el chat conversacional del copiloto (`procesar_mensaje_
+copiloto`) sí llama a Groq.
+
 ---
 
 ## module_marketing.py — integración completa
@@ -423,6 +463,8 @@ Incluye estados de delivery y facturación domicilio:
 | Promo del día       | handler_texto.py     | get_mensaje_promo_dia() / marcar_promo_mostrada() |
 | Recovery carrito    | handler_texto.py     | iniciar/cancelar_recuperacion_carrito()    |
 | Puntos + tickets sorteo al despachar | handler_botones.py | registrar_pedido_completado() en "despachado" |
+| **Total con descuento (efectivo)** | handler_texto.py, handler_botones.py | `formatear_total_con_promo()` — ver 2026-07-16 |
+| **Mensajes de upsell con montos** | module_marketing.py | `_precio_producto_catalogo()` / `_mensaje_upgrade_tradicional()` — ver 2026-07-20 |
 
 ---
 
@@ -765,9 +807,10 @@ referencia del prompt).
 inserta filas en `sabores_config` vía `_migrar_nuevos_sabores` y la nueva
 `_migrar_sabores_jugo_naranjilla`). En una instalación completamente
 nueva (sin BD previa), el check `COUNT(*) > 0` de `_inicializar_sabores()`
-ya sería verdadero y se saltaría — dejando la BD sin los 10 sabores base
-de granizado. No afecta la BD actual de RODAVI BAR (ya tiene datos), pero
-sí sería crítico para un futuro cliente SaaS (Fase 2). Se invirtió el
+ya sería verdadero y se saltaría — dejando una BD NUEVA sin los 10 sabores
+base de granizado ni el resto de sabores de jugo/batido. No afecta bases
+de datos ya existentes (siempre tuvieron count > 0), pero era crítico
+para una instalación nueva (ej. un cliente SaaS futuro). Se invirtió el
 orden en `init_database()`: ahora `_inicializar_sabores()` corre primero.
 
 ### Checklist agregado
@@ -868,6 +911,17 @@ mínimo estos 4 lugares (migraciones + default BD, CATALOGO en module_cart.py,
 captions de carrusel, y cualquier referencia hardcodeada en ai_prompt.py).
 Nunca cambiar solo uno.
 
+**AMPLIACIÓN (2026-07-20):** esta lista de "4 lugares" cubre los precios
+que el CLIENTE paga (catálogo, carrito, captions, prompt de la IA). Existe
+una QUINTA categoría de lugares, distinta y fácil de olvidar: los
+**mensajes de marketing/upsell** que mencionan un precio o una diferencia
+de precio en texto libre (ej: `_UPSELL_UPGRADE` en module_marketing.py).
+Ver la sección "Fix: mensaje de upsell con precio desactualizado" más
+abajo — la recomendación desde ahora es que estos mensajes NUNCA lleven
+el número escrito a mano, sino que se calculen en tiempo real desde el
+catálogo, precisamente para no depender de que alguien recuerde
+actualizarlos manualmente.
+
 ---
 
 ## Batidos — regla arquitectónica (v3.0)
@@ -909,6 +963,30 @@ actualizaciones en BDs existentes al arrancar el bot (idempotente).
 
 **IMPORTANTE:** Los precios en `module_cart.py` (CATALOGO) DEBEN coincidir con la BD.
 El CATALOGO determina el precio que queda en el carrito en memoria.
+
+### Checklist de mantenimiento — cambio de precio (actualizado 2026-07-20)
+
+Cuando José pida cambiar el precio de un producto, verificar/tocar TODOS
+estos puntos — no solo uno:
+
+- [ ] `module_database.py` → `_PRODUCTOS_DEFAULT` (catálogo por defecto de BD nueva)
+- [ ] `module_database.py` → migración idempotente correspondiente (ej. `_migrar_precios_actualizados()`), para que BDs ya existentes también se actualicen al reiniciar el bot
+- [ ] `module_cart.py` → `CATALOGO` (precio real usado en el carrito en memoria — si no coincide con la BD, el resumen y el total quedan mal)
+- [ ] `handler_texto.py` → captions de `_CARRUSEL_CONFIG` (precio mostrado en las fotos del carrusel)
+- [ ] `ai_prompt.py` → cualquier precio mencionado como referencia fija en el texto del prompt (ej. listas de precios de empanadas/tostadas)
+- [ ] **`module_marketing.py` → cualquier mensaje de upsell/promo que mencione ese precio o una diferencia de precio con otro producto.** Si el mensaje tiene el número escrito a mano en un string, MOVERLO a una función que lo calcule desde `CATALOGO` en el momento (patrón: `_precio_producto_catalogo()` + `_mensaje_upgrade_tradicional()` en module_marketing.py), en vez de solo corregir el número una vez más.
+
+**Por qué se agregó el último punto:** el 2026-07-20 se detectó que
+`_UPSELL_UPGRADE["mensaje"]` seguía ofreciendo "$1.50 más" para pasar de
+Michelada Pequeña a Grande, cuando el precio real de la Grande ya se
+había subido a $5.00 en una sesión anterior (diferencia real: $2.00). El
+resumen final del pedido SÍ calculaba el total correcto (nunca dependió
+de ese texto), pero el mensaje de venta cruzada que el cliente veía antes
+de aceptar el cambio mostraba una cifra que ya no era cierta. La causa
+raíz es que ese mensaje no estaba en la lista de "4 lugares" de arriba —
+quedó fuera del radar en la sesión donde se subió el precio de la Grande.
+Ver la sección "Fix: mensaje de upsell con precio desactualizado
+(2026-07-20)" más abajo para el detalle de la corrección aplicada.
 
 ---
 
@@ -1052,8 +1130,10 @@ si caen en un día programado. Cero cambios en `ai_prompt.py`,
 - [ ] `agregar_tickets_sorteo()` se llama DENTRO de `registrar_pedido_completado()`, no en otro lugar.
 - [ ] `iniciar_scheduler_marketing()` registra los 4 jobs: promo viernes 16:00, planificación semanal domingo 20:00, sorteo fin de mes 21:00, y los `run_once` dinámicos del broadcast semanal.
 - [ ] Si se agrega una nueva promo de fecha especial: usar `"ventana_especial"` con una clave nueva en `_fecha_ventana_especial()`, NO fechas fijas hardcodeadas en la condición (para que no haya que tocar la BD cada año).
-- [ ] Si un combo debe restringirse a productos específicos (no toda la categoría): usar `productos_principal`/`productos_secundaria` en `combo_mixto`, con substrings normalizados (sin tildes/ñ — usar `_normalizar_simple()` como referencia, ej. "piña colada" → "pina colada").
+- [ ] Si un combo debe restringirse a productos específicos (no toda la categoría): usar `productos_principal`/`productos_secundaria` en `combo_mixto`, con substrings normalizados (sin tildes/ñ — usar `_normalizar_simple()` como referencia, ej. "piña colada" → "pina colada"). **Verificar CONCORDANCIA DE GÉNERO** (ver fix 2026-07-17 más abajo) — michelada/empanada/tostada son femeninas ("pequeña", no "pequeño"); granizado/jugo/batido son masculinos ("pequeño").
 - [ ] Verificar que ninguna promo de fecha especial tenga un keyword de producto que haga match accidental con otro producto no deseado (ej: "luna azul" vs "laguna azul" — ya verificado que no colisionan como substrings).
+- [ ] Toda promo con posibilidad de aplicarse más de una vez en el mismo pedido debe usar el cálculo `n_combos` (ver fix 2026-07-16 más abajo) — nunca asumir que el cliente solo pide 1 combo.
+- [ ] Todo mensaje nuevo de upsell/promo que mencione un precio o diferencia de precio debe calcularse desde `CATALOGO`/BD en tiempo real, nunca escribirse como número fijo (ver fix 2026-07-20 más abajo).
 
 ---
 
@@ -1200,20 +1280,11 @@ con solo 1 de 3 ítems y sin el sufijo `— $X.XX` requerido por el parser.
 `parsear_resumen_y_construir_carrito()` (module_cart.py) no encontró nada
 parseable y devolvió `False` — pero `handler_texto.py` **no comprobaba ese
 valor de retorno**, así que mostró igual el texto incompleto de la IA al
-cliente. El carrito real (ya sincronizado turno a turno vía
-`sincronizar_carrito_desde_ia()` durante la conversación) sí tenía los 3
-ítems correctos — por eso el TOTAL mostrado era correcto ($4.00, calculado
-por `_forzar_formato_promo_en_resumen()` desde `get_total()`) aunque la
-LISTA de ítems mostrada (texto crudo de la IA) no lo fuera.
+cliente.
 
 **2. Línea de Total sin emoji/monto no se limpiaba.** En el segundo intento
 la IA escribió la línea de total como `Total: $` — sin el emoji 💰 y sin el
-monto — en vez de `💰 Total: $4.00 | ⏱ Tiempo: ~10 min` (formato exacto del
-template en `ai_prompt.py`). `_forzar_formato_promo_en_resumen()` solo sabía
-reemplazar la línea si encontraba el patrón exacto `💰...$...`; al no
-encontrarlo, el bloque de descuento se **agregó** al final sin eliminar la
-línea rota de la IA, dejando `"Total: $"` huérfano seguido de
-`"Total del Pedido: $4.00"` duplicado.
+monto — en vez de `💰 Total: $4.00 | ⏱ Tiempo: ~10 min`.
 
 ### Corrección aplicada — general, no depende de que la IA acierte el formato exacto
 
@@ -1222,46 +1293,19 @@ línea rota de la IA, dejando `"Total: $"` huérfano seguido de
 1. **Reconstrucción desde el carrito real cuando el parseo de la IA falla.**
    Se captura el valor de retorno de `parsear_resumen_y_construir_carrito()`
    (`parseo_ok`). Si es `False` y el carrito NO está vacío, `respuesta` se
-   reemplaza por `get_resumen_carrito(telegram_id, numero_orden) +
-   "\n\n¿Todo correcto? Confirma tu pedido con el botón de abajo. 👇"` —
-   fuente de verdad garantizada, en vez del texto potencialmente incompleto
-   de la IA. Aplicado en el bloque de RESUMEN FINAL normal Y en el SAFETY
-   NET (regeneración cuando la IA se despide sin resumen).
+   reemplaza por `get_resumen_carrito(...)`. **ACTUALIZADO 2026-07-16:** este
+   mecanismo cambió — ver "Fix: duplicación de cantidades..." más abajo.
 
 2. **Limpieza robusta de la línea de Total — nueva función
-   `_insertar_bloque_total(respuesta, bloque)`.** `_forzar_formato_promo_en_resumen()`
-   ahora detecta y elimina CUALQUIER variante de línea de total que la IA
-   haya escrito, vía un único patrón regex tolerante:
-   ```python
-   patron_total = re.compile(
-       r'\n?(?:💰\s*)?Total(?:\s+del\s+[Pp]edido)?\s*:\s*\$\s*[\d.,]*\s*(\|[^\n]*)?',
-       re.IGNORECASE
-   )
-   ```
-   Cubre: `"💰 Total: $4.00 | ⏱ Tiempo: ~10 min"`, `"Total: $4.00"`,
-   `"Total del Pedido: $4.00"`, y la variante rota `"Total: $"` (sin monto).
-   El total (con o sin descuento) SIEMPRE se recalcula desde
-   `get_total(telegram_id)` — nunca se confía en el número que escribió la
-   IA — y se reinserta con `_insertar_bloque_total()`, que elige el punto de
-   inserción correcto: después del último `"---"` (si hay ≥2 separadores en
-   el texto), si no antes de `"¿Todo correcto?"`, si no al final.
+   `_insertar_bloque_total(respuesta, bloque)`.** Detecta y elimina
+   CUALQUIER variante de línea de total que la IA haya escrito.
 
 ### Regla de mantenimiento
 
 Cualquier ajuste futuro al formato del bloque de RESUMEN en `ai_prompt.py`
-(el template `💰 Total: $[total] | ⏱ Tiempo: ~[X] min`) sigue siendo la
-guía que se le da a la IA, pero **el código nunca debe asumir que la IA lo
-siguió al pie de la letra** — Gemini (y cualquier proveedor futuro) puede
-variar el formato entre turnos. La estrategia correcta ante cualquier nuevo
-síntoma de "el resumen se ve mal" es:
-1. Verificar si `parsear_resumen_y_construir_carrito()` está devolviendo
-   `False` para ese turno (log: `[RESUMEN] No se encontraron ítems
-   parseables`) — si es así, el fallback a `get_resumen_carrito()` ya debería
-   cubrirlo; si no lo cubre, ampliar la condición de activación del fallback.
-2. Verificar si la línea de Total tiene un formato que `patron_total` no
-   reconoce — si aparece una variante nueva no cubierta, ampliar el regex
-   en `_forzar_formato_promo_en_resumen()`, nunca parchear el síntoma
-   puntual con un reemplazo de texto ad-hoc.
+sigue siendo la guía que se le da a la IA, pero **el código nunca debe
+asumir que la IA lo siguió al pie de la letra** — cualquier proveedor puede
+variar el formato entre turnos.
 
 ---
 
@@ -1269,80 +1313,778 @@ síntoma de "el resumen se ve mal" es:
 
 ### Síntoma reportado
 
-En prueba real, José pidió cambiar una Michelada Grande por Pequeña para
-activar el Combo Rodavi. El bot respondió:
-
-```
-¡Claro, José Luis! Entendido.
-
-¡Listo! 1x Michel
-```
-
-El mensaje quedó cortado a mitad de la palabra "Michelada" — sin ningún
-error visible en consola ni excepción capturada por el `error_handler`
-global. El bot no se colgó (siguió respondiendo con normalidad a mensajes
-posteriores), pero el cliente vio un mensaje roto y el cambio de ítem
-nunca se completó.
+Con proveedor Gemini, el bot respondió "¡Listo! 1x Michel" (cortado a media
+palabra), sin ningún error visible en consola.
 
 ### Causa raíz
 
-`_llamar_ai_con_backoff()` en `module_ai_waiter.py` solo verificaba si la
-llamada HTTP lanzaba una excepción (`RateLimitError`, `APIConnectionError`,
-etc.). Un HTTP 200 exitoso **no garantiza que el contenido esté completo**:
-el proveedor (Google Gemini, vía endpoint OpenAI-compatible) puede cortar
-la generación antes de terminarla — por límite de longitud, un filtro de
-seguridad, u otra causa interna — sin que el cliente HTTP lo reporte como
-error. Esa información SÍ está disponible en `choice.finish_reason`
-(`'stop'` = generación completa; cualquier otro valor = cortada), pero el
-código nunca la leía. Cualquier contenido no vacío se devolvía como válido,
-mostrando texto roto al cliente.
+`_llamar_ai_con_backoff()` solo verificaba excepciones HTTP. Un HTTP 200
+exitoso NO garantiza contenido completo — el `finish_reason` distinto de
+`'stop'` no se validaba.
 
-### Corrección aplicada — general, no depende de detectar el síntoma por regex
+### Corrección aplicada
 
-En `_llamar_ai_con_backoff()` (`module_ai_waiter.py`), después de cada
-llamada exitosa se lee `finish_reason`:
+Se lee `choice.finish_reason` después de cada llamada exitosa. Si es
+distinto de `(None, "stop")`, se trata como respuesta a reintentar con el
+mismo backoff exponencial. Si se agotan los intentos, mensaje de error
+amigable en vez de contenido incompleto.
 
-```python
-choice        = response.choices[0]
-contenido     = choice.message.content or ""
-finish_reason = getattr(choice, "finish_reason", None)
+---
 
-if finish_reason not in (None, "stop"):
-    # tratado igual que un error reintentable — mismo backoff exponencial
-    ...
-if not contenido.strip():
-    # contenido vacío pese a finish_reason='stop' — mismo tratamiento
-    ...
-```
+## Fix: reintentos de finish_reason='length' agotaban la cuota diaria del proveedor (2026-07-11, v2)
 
-- Si `finish_reason` indica que la generación no terminó normalmente, se
-  reintenta con el mismo backoff exponencial que ya existía para errores
-  de red (`1s → 2s → 4s → 8s ± jitter`).
-- Si se agotan los `_MAX_INTENTOS` (4), se devuelve un mensaje de error
-  amigable (`"Disculpa, tuve un problema generando la respuesta completa.
-  ¿Me repites tu mensaje? 😊"`) en vez de contenido incompleto.
-- Mismo tratamiento si el contenido queda vacío tras `.strip()` aunque
-  `finish_reason == 'stop'` (caso raro pero posible).
-- Se agotan los reintentos → se loggea en `ERROR` el `finish_reason` real
-  y los primeros 80 caracteres del contenido cortado, dando visibilidad
-  exacta en consola para diagnósticos futuros.
+### Síntoma reportado
 
-### Aclaración — no fue un "colgón"
+Cuota diaria de Gemini (20 solicitudes/día en esta cuenta) se agotaba
+rápido porque el escalamiento de `max_tokens` consumía hasta 4 llamadas
+reales por turno, y el 429 de cuota diaria se trataba como reintentable.
 
-Se confirmó con la transcripción completa que el bot **no quedó congelado**:
-respondió con normalidad a los mensajes siguientes ("Hola", "¿Hiciste el
-cambio?"). Lo que ocurrió fue el reseteo esperado de sesión al escribir
-"Hola" en estado `conversando` (ver sección "Guardia de saludos en estados
-críticos" más arriba) — comportamiento documentado, no un bug. Coincidió
-con que José usó "Hola" para verificar si el bot respondía, perdiendo el
-cambio de ítem pendiente en el proceso.
+### Corrección aplicada — `module_ai_waiter.py`
+
+1. `_es_quota_diaria_agotada(error)` — detecta `"PerDay"` en el error.
+2. Nueva excepción `_CuotaDiariaAgotadaError` — falla rápido sin
+   desperdiciar los 4 intentos.
+3. Mensaje diferenciado al cliente ("mucha demanda") en vez del genérico.
+4. `_extraer_retry_after()` ahora también lee `retryDelay` del cuerpo JSON
+   (formato Gemini), no solo el header HTTP `Retry-After`.
+
+---
+
+## Fix: cambiar/reemplazar un ítem del pedido dejaba ambas variantes en el carrito (2026-07-11, v2)
+
+### Síntoma reportado
+
+Cliente cambió Micheladas Grandes por Pequeñas (promo) — el resumen final
+mostró AMBAS variantes en el carrito, total inflado.
+
+### Causa raíz
+
+`sincronizar_carrito_desde_ia()` solo sabía agregar/actualizar cantidad,
+nunca quitar un ítem.
+
+### Corrección aplicada
+
+**`ai_prompt.py`** — "REGLA DE CAMBIO / REEMPLAZO DE ÍTEMS": la IA debe
+declarar "Quité Nx [producto]." ANTES de confirmar el ítem nuevo.
+
+**`module_cart.py`** — `parsear_remociones_ia()` + `procesar_remociones_
+carrito()`, simétricas a las funciones de confirmación, parsean SOLO el
+texto que la propia IA genera (nunca el texto del cliente).
+
+**`handler_texto.py`** — se llama en el flujo normal de sincronización
+(antes de `sincronizar_carrito_desde_ia()`) y al inicio del bloque de
+RESUMEN FINAL como red de seguridad.
+
+---
+
+## Fix: 402 "Insufficient Balance" tratado como error reintentable (2026-07-12)
+
+### Síntoma reportado
+
+Al migrar a DeepSeek, un 402 por saldo insuficiente se reintentaba 4 veces
+inútilmente (llega envuelto en `APIStatusError`, no en `RateLimitError`).
+
+### Corrección aplicada — `module_ai_waiter.py`
+
+Nueva excepción `_SinSaldoError` + función `_es_sin_saldo(error)` (detecta
+`status_code == 402` o texto `"insufficient balance"`). Falla rápido con
+mensaje diferenciado para el cliente.
+
+---
+
+## Fix: el catálogo no reconocía plurales genéricos — ítem "Granizados" se perdía del carrito en silencio (2026-07-12)
+
+### Síntoma reportado
+
+IA confirmó "¡Listo! 2x Granizados anotados." (promo Happy Hour) — el
+ítem se PERDIÓ del carrito sin ningún aviso porque "granizados" (plural)
+nunca coincidía con el alias "granizado" (singular) del catálogo.
+
+### Corrección aplicada
+
+**`module_cart.py`** — `_singularizar()` + `_palabras_con_singular()`:
+tolera plurales genéricos al buscar en el catálogo.
+
+**`ai_prompt.py`** — nueva subregla: promos con categoría genérica sin
+variante fija deben preguntar tamaño/sabor como un pedido normal, nunca
+confirmar "Nx Granizados" directamente.
 
 ### Regla de mantenimiento
 
-Cualquier función que llame directamente a `_ai_client.chat.completions.create()`
-(actualmente solo `_llamar_ai_con_backoff()` y `_comprimir_historial()`)
-debería, en principio, verificar `finish_reason` antes de confiar en el
-contenido devuelto. `_comprimir_historial()` no lo valida todavía porque su
-fallo silencioso ya está cubierto (si retorna `None`, el caller usa
-`historial[-6:]` sin resumen) — pero si en el futuro se reporta un resumen
-de historial corrupto o cortado, aplicar el mismo patrón de validación ahí.
+Si un ítem "desaparece" del carrito, revisar primero el log buscando
+`Producto no encontrado en catálogo`.
+
+---
+
+## Fix: promo aceptada sin avisar que está fuera de su horario activo (2026-07-12)
+
+`ai_prompt.py` — nueva subregla: si el contexto indica "PROMO HOY (FUERA
+DE HORARIO)", la IA debe avisar ANTES de anotar nada y solo continuar si
+el cliente confirma precio normal.
+
+---
+
+## Fix: montos por línea del RESUMEN no confiables — SIEMPRE regenerar desde el carrito real (2026-07-13, ampliación del fix 2026-07-09)
+
+### Síntoma reportado
+
+Con Z.AI (GLM-4.7-Flash), el resumen mostró "2x Empanada — $3.00" cuando
+el precio real es $1.50 — el TOTAL general sí sumaba bien (el carrito
+interno tenía el precio correcto), pero la línea individual mostrada al
+cliente tenía un monto inventado por la IA.
+
+### Corrección aplicada — `handler_texto.py`
+
+Se unificó el criterio: si el carrito quedó con ítems (sin importar si
+`parseo_ok` fue `True` o `False`), el bloque de ítems del mensaje SIEMPRE
+se regenera desde `get_resumen_carrito()` — nunca se confía en el monto
+por línea que escribió la IA.
+
+**ACTUALIZADO 2026-07-16:** esta lógica evolucionó de nuevo — ver "Fix:
+duplicación de cantidades al reconstruir el carrito desde el RESUMEN" más
+abajo, que va un paso más allá y evita incluso llamar a
+`parsear_resumen_y_construir_carrito()` cuando ya hay un carrito válido.
+
+### Regla de mantenimiento
+
+Principio general que queda establecido: **la IA decide contenido (qué
+ítems), el sistema decide números (precios, subtotales, total,
+cantidades)**.
+
+---
+
+## Experimento: desactivar "thinking mode" en proveedores tipo Z.AI/GLM (2026-07-13, no confirmado)
+
+Función `_extra_body_llamada()` en `module_ai_waiter.py`: si `AI_PROVIDER`
+está en `{"zai", "z.ai", "glm"}`, envía `extra_body={"thinking":
+{"type": "disabled"}}`. Estado: NO VERIFICADO en producción — se aplicó
+antes de que José migrara a Groq.
+
+---
+
+## Historial de proveedores de IA probados — sesión 2026-07-11 a 2026-07-17
+
+Registro para que futuras sesiones no repitan intentos ya descartados.
+
+| Proveedor | Resultado | Motivo de descarte |
+|---|---|---|
+| Google Gemini (`gemini-2.5-flash`) | ❌ Descartado | Cuota real de la cuenta: 6 RPM / 20 RPD — muy por debajo de lo esperado. Sin tarjeta no se puede subir el límite. |
+| DeepSeek (`deepseek-chat`) | ❌ Descartado | Requiere tarjeta para recargar saldo. José no tiene tarjeta de crédito ni débito. |
+| Xiaomi MiMo (`MiMo-7B-RL`) | ❌ Descartado | Nombre de modelo inventado por otra IA — no existe en el backend real (400 Unsupported model). |
+| LongCat (Meituan) | ❌ Descartado sin probar | Sin capa gratuita real documentada. |
+| Z.AI — GLM-4.7-Flash | ⚠️ Descartado (opción de respaldo) | Sin tarjeta, capa gratuita real. Pero cortes de respuesta por longitud muy frecuentes y errores de aritmética en montos del resumen. |
+| Groq — `meta-llama/llama-4-scout-17b-16e-instruct` | ❌ **Descontinuado por Groq** (ver sección siguiente) | Groq anunció su deprecación el 17 de junio de 2026 — aplica a uso gratis y de pago. Funcionaba pero era el modelo menos inteligente probado. |
+| **Groq — `openai/gpt-oss-120b`** | ✅ **Actual (desde 2026-07-15)** | Recomendación oficial de Groq para reemplazar a Scout. Notablemente más inteligente. Es un modelo "razonador" — requiere presupuesto de tokens más alto (ver fix 2026-07-16). Sin tarjeta, gratis. |
+
+### Nota — por qué no Gemini/DeepSeek/Qwen "en Groq"
+
+Groq **no aloja modelos propietarios** (Gemini es de Google, corre solo en
+infraestructura de Google — nunca disponible vía Groq bajo ningún plan).
+DeepSeek sí estuvo en Groq pero fue retirado en septiembre 2025. El
+catálogo de Groq son modelos de peso abierto: Llama, Qwen, GPT-OSS, Kimi
+K2, Gemma, Whisper (voz). Si se retoma esta pregunta en el futuro (ej.
+Groq deprecia gpt-oss-120b también), repetir la investigación con
+web_search antes de recomendar un modelo — el catálogo y las cuotas
+gratuitas de estos proveedores cambian con frecuencia.
+
+---
+
+## Migración de modelo: Groq Llama 4 Scout → Groq gpt-oss-120b (2026-07-15/16)
+
+### Motivo
+
+1. **Groq deprecó Llama 4 Scout** — anuncio oficial del 17 de junio de
+   2026, recomendando migrar a `openai/gpt-oss-120b` o `qwen/qwen3.6-27b`.
+2. Scout era el modelo menos inteligente de los probados — causaba fallos
+   de instrucción-following (resúmenes con ítems sin sabor,
+   contradicciones sobre disponibilidad, etc.).
+
+### Cambio de configuración
+
+En `.env`:
+```
+AI_PROVIDER=groq
+GROQ_MODEL=openai/gpt-oss-120b
+```
+
+**Sin cambios de código necesarios para el cambio de modelo en sí** — la
+arquitectura de `module_ai_waiter.py` ya es genérica. Los fixes de código
+de esta sección fueron para bugs que el cambio de modelo **destapó**, no
+para el cambio en sí mismo.
+
+### Fix 1 — crash "catching classes that do not inherit from BaseException"
+
+**Causa:** `_cargar_errores_chat()` en `module_ai_waiter.py` usaba
+`NotFoundError = type(None)` (NoneType) como relleno para Groq. NoneType
+NO es una excepción — cualquier excepción real que ocurriera crasheaba al
+intentar evaluar `except _ERRORES_FATALES:`, enmascarando el error real
+detrás de un `TypeError` sobre la propia tupla. Bug dormido desde
+siempre para Groq — solo se manifiesta cuando ocurre una excepción real, y
+con Scout nunca había ocurrido ninguna en producción.
+
+**Fix:** `NotFoundError` ahora es una subclase real de `Exception`
+(`class NotFoundError(Exception): pass`).
+
+### Fix 2 — presupuesto de tokens insuficiente para modelos "razonadores"
+
+**Causa:** `openai/gpt-oss-120b` genera tokens de razonamiento internos
+ANTES de la respuesta visible, y esos tokens consumen el mismo presupuesto
+de `max_tokens` que la respuesta final. Con el presupuesto pensado para
+Scout (700 tokens iniciales), gpt-oss-120b se quedaba sin espacio en casi
+todos los turnos.
+
+**Fix:** nueva función `_es_modelo_razonador(modelo)` en
+`module_ai_waiter.py` — si el modelo configurado contiene `"gpt-oss"`, el
+presupuesto de tokens sube automáticamente:
+```python
+if _es_modelo_razonador(_AI_MODEL):
+    _MAX_TOKENS_INICIAL    = 1300   # antes 700
+    _MAX_TOKENS_INCREMENTO = 500    # antes 300
+    _MAX_TOKENS_TOPE       = 2500   # antes 1600
+```
+
+**No verificado:** si Groq soporta el parámetro `reasoning_effort` para
+gpt-oss vía el endpoint `/chat/completions` (fuentes contradictorias). NO
+se implementó por riesgo de romper la llamada con un 400. Si se quiere
+probar en el futuro, aplicar el mismo patrón que `_extra_body_llamada()`
+(envío condicional + manejo de error), nunca enviarlo sin fallback.
+
+### Fix 3 — duplicación de cantidades al reconstruir el carrito desde el RESUMEN (2026-07-16)
+
+**Síntoma:** cliente pidió "2 jugos" (1x Fresa + 1x Piña, confirmados
+correctamente uno a uno). Al decir "Nada más", gpt-oss-120b generó el
+RESUMEN con las cantidades DUPLICADAS ("2x Jugo Natural (Fresa)", "2x
+Jugo Natural (Piña)" en vez de 1x cada uno) — error de aritmética del
+modelo, agravado porque esa respuesta tuvo que reintentarse por corte de
+longitud.
+
+**Causa raíz:** `parsear_resumen_y_construir_carrito()` (llamada en el
+bloque de RESUMEN FINAL de `handler_texto.py`) **BORRA el carrito
+completo y lo reconstruye** confiando ciegamente en las cantidades del
+texto de la IA. El fix del 2026-07-13 solo protegía los MONTOS por línea
+del texto mostrado, pero esta reconstrucción — que ocurre ANTES — seguía
+basando las CANTIDADES en lo que escribió la IA.
+
+**Fix — `handler_texto.py`, bloque de RESUMEN FINAL:**
+```python
+if not carrito_vacio(telegram_id):
+    parseo_ok = True   # el carrito incremental YA es la fuente de verdad
+    # NO se llama a parsear_resumen_y_construir_carrito()
+else:
+    parseo_ok = parsear_resumen_y_construir_carrito(telegram_id, respuesta)
+```
+Si el carrito acumulado turno a turno (vía `sincronizar_carrito_desde_ia()`,
+llamada en cada turno normal fuera del bloque de RESUMEN) YA tiene ítems,
+NO se reconstruye desde el texto del RESUMEN — se usa tal cual. Solo se
+recurre a `parsear_resumen_y_construir_carrito()` como último recurso
+cuando el carrito está vacío. El bloque SAFETY NET ya tenía este
+comportamiento correcto de forma natural — no necesitó cambios.
+
+**Principio general que queda establecido:** el carrito acumulado turno a
+turno es la ÚNICA fuente de verdad para cantidades. El texto del RESUMEN
+de la IA nunca debe usarse para reconstruir cantidades si ya existe un
+carrito válido — solo como respaldo de última instancia.
+
+### Regla de mantenimiento
+
+Si en el futuro se reporta una cantidad incorrecta en el carrito final,
+verificar PRIMERO si el carrito turno a turno (antes del "Nada más") ya
+tenía la cantidad correcta en los logs (`[SYNC-IA] Agregado: ...` /
+`[SYNC-IA] Cantidad actualizada: ...`). Si sí la tenía, el bug está en
+algún punto que vuelve a confiar en el texto de la IA para reconstruir el
+carrito.
+
+---
+
+## Fix: red de seguridad — resumen con ítems pendientes (sabor/tamaño) enviado igual (2026-07-14)
+
+### Síntoma reportado
+
+Con Groq Scout, la IA cambió un ítem del carrito dejando el nuevo SIN
+sabor. `ai_prompt.py` instruye explícitamente "NO generes RESUMEN si el
+carrito tiene ítems con ⚠️ pendientes" — pero el modelo generó el RESUMEN
+de todas formas.
+
+### Causa raíz
+
+La instrucción vivía únicamente en el prompt — dependía 100% de que el
+modelo la obedeciera. No había ninguna verificación en código.
+
+### Corrección aplicada — red de seguridad en código, no depende del modelo
+
+**`module_cart.py`** — nueva función `get_items_pendientes(telegram_id)`:
+retorna la lista de ítems del carrito con tamaño o sabor pendiente.
+
+**`handler_texto.py`** — en el bloque de RESUMEN FINAL y en el SAFETY NET,
+justo después de que el carrito queda confirmado/reconstruido, se llama a
+`get_items_pendientes(telegram_id)`. Si retorna algo no vacío, se descarta
+el resumen de la IA, se le pide al cliente el dato faltante, y el estado
+NO avanza a `esperando_confirmacion_pedido`.
+
+### Regla de mantenimiento
+
+Cualquier nuevo camino de código en `handler_texto.py` que pueda llegar a
+mostrar el RESUMEN FINAL y avanzar el estado DEBE pasar primero por
+`get_items_pendientes()`.
+
+---
+
+## Fix: descuento de promo no se multiplicaba por el número de combos en el pedido (2026-07-16)
+
+### Síntoma reportado
+
+Cliente pidió "2 promos" del Combo del Jueves (2x Tostada Mixta + 2x Jugo
+Natural). El resumen mostró correctamente los 4 ítems, pero el descuento
+aplicado fue de solo $0.25 (1 combo) en vez de $0.50 (2 combos).
+
+### Causa raíz
+
+`get_promo_y_descuento_para_carrito()` en `module_marketing.py` calculaba
+el descuento de **un solo combo**, sin importar cuántas veces se repitiera
+la condición en el carrito — bug presente en los CUATRO tipos de promo:
+`combo_precio`, `combo_cantidad`, `nxm` y `combo_mixto`.
+
+### Corrección aplicada — `module_marketing.py`
+
+Se agregó el cálculo de `n_combos` (número de combos completos que el
+carrito puede formar) en los cuatro tipos, y el descuento se multiplica
+por ese número:
+
+| Tipo | Cálculo de n_combos |
+|---|---|
+| `combo_precio` | `min()` entre las cantidades totales disponibles de cada categoría requerida |
+| `combo_cantidad` | `cant_en_carrito // cantidad_min` (división entera) |
+| `nxm` | `cantidad_en_categoria // (cantidad_paga + cantidad_gratis)` |
+| `combo_mixto` | `min()` entre `cant_principal // cantidad_principal` y `cant_secundaria // cantidad_secundaria` |
+
+### Regla de mantenimiento
+
+Cualquier tipo de promo nuevo debe considerar desde el diseño que el
+cliente puede pedir MÚLTIPLOS de la condición en el mismo pedido.
+
+**Nota relacionada, no corregida:** `_auto_agregar_items_nxm()` en
+`handler_texto.py` (auto-agrega el ítem gratis de promos NxM) todavía
+solo maneja el caso de EXACTAMENTE `cantidad_paga` ítems (1 combo) — no
+múltiplos. Pendiente para una sesión futura si se reporta con una promo
+NxM específica.
+
+---
+
+## Fix: descuento de promo ausente en el mensaje de pago en efectivo (2026-07-16)
+
+### Síntoma reportado
+
+Cliente confirmó su pedido con 2 combos del Jueves (descuento $0.50) y
+pagó en efectivo. El mensaje al admin mostró el total SIN descuento.
+
+### Causa raíz
+
+El flujo de pago por TRANSFERENCIA/QR (`handler_media.py` →
+`_caption_con_promo()`) siempre calculó correctamente el descuento. El
+flujo de pago en EFECTIVO (`handler_texto.py` y `handler_botones.py`)
+**nunca lo hacía** — usaba `get_total()` (total bruto) tanto para el
+mensaje al admin como para `registrar_pago()`.
+
+### Corrección aplicada
+
+**`module_marketing.py`** — nueva función compartida
+`formatear_total_con_promo(carrito, total_bruto) -> (bloque_texto,
+total_real)`.
+
+**`handler_texto.py`** (post-IA, estado `esperando_metodo_pago_bar`, rama
+`efectivo`) y **`handler_botones.py`** (callback
+`metodo_pago_bar|efectivo`) — ambos ahora usan esta función y aplican el
+total real tanto al mensaje del admin como a `registrar_pago()`.
+
+### Regla de mantenimiento
+
+Cualquier punto nuevo del código que notifique un total a pagar/cobrar
+DEBE usar `formatear_total_con_promo()` — nunca `f"Total: ${get_total(...):.2f}"`
+a secas.
+
+---
+
+## Fix: bug de concordancia de género en filtro de producto — Combo Rodavi sin descuento (2026-07-17)
+
+### Síntoma reportado
+
+Cliente pidió el Combo Rodavi (Vie/Sáb) con "Dame 2 promos" (2x michelada
++ 6x empanada). El total mostró SIN NINGÚN descuento, pese a que los
+fixes de multi-combo y de efectivo (2026-07-16) ya estaban aplicados.
+
+### Causa raíz
+
+El filtro `"productos_principal": ["pequeno"]` (masculino) de esta promo
+nunca coincidía con el producto real del carrito, **"Michelada Tradicional
+Pequeña"** (femenino — concuerda con "michelada"). Tras normalizar,
+`"pequeno"` no es substring de `"pequena"` — son palabras distintas por la
+vocal final. `items_p` quedaba vacío, `n_combos = 0`, sin ningún error
+visible.
+
+### Corrección aplicada — `module_marketing.py`
+
+Cambiado `"productos_principal": ["pequeno"]` → `["pequena"]` en dos
+lugares: `_PROMOS_V3_DEFS` (instalaciones nuevas) y
+`_migrar_precios_promos_20260710()` (bases de datos existentes —
+idempotente, se corrige automáticamente en el próximo arranque).
+
+### Regla de mantenimiento
+
+Al agregar cualquier filtro de producto en una promo nueva, verificar la
+concordancia de género con el nombre REAL del producto en el catálogo:
+
+| Categoría | Género | Ejemplo correcto |
+|---|---|---|
+| michelada | femenino | "pequeña", "grande" (sin cambio) |
+| empanada | femenino | (sin adjetivos de tamaño actualmente) |
+| tostada | femenino | (sin adjetivos de tamaño actualmente) |
+| granizado | masculino | "pequeño" |
+| jugo | masculino | (sin adjetivos de tamaño actualmente) |
+| batido | masculino | (sin adjetivos de tamaño actualmente) |
+
+Si un filtro de producto nunca parece coincidir (`n_combos` siempre da 0
+sin error visible), sospechar PRIMERO de un desajuste género/plural en el
+substring antes de revisar la lógica de conteo — es un error silencioso,
+no lanza ninguna excepción ni log de advertencia.
+
+---
+
+## Fix: la IA repetía la pregunta de confirmación de promo ya solicitada (2026-07-17)
+
+### Síntoma reportado
+
+Cliente escribió "Dame 2 promos de hoy". El bot preguntó "¿te interesa?"
+pese a que el cliente YA había pedido la promo explícitamente. El cliente
+tuvo que repetir "Sí, dame dos promos" para que el bot recién empezara a
+tomar el pedido.
+
+### Causa raíz
+
+No es un bug de código — `ai_prompt.py` no tenía ninguna instrucción sobre
+qué hacer cuando el cliente ya expresó intención clara de querer la promo.
+
+### Corrección aplicada — `ai_prompt.py`
+
+Nueva subregla dentro de "REGLA DE PROMOCIONES" — "NO VUELVAS A PREGUNTAR
+SI EL CLIENTE YA PIDIÓ LA PROMO": si el mensaje del cliente ya contiene
+intención clara ("dame la promo", "quiero el combo", "dame 2 promos"),
+eso YA ES la confirmación. La IA debe proceder directamente — solo
+preguntar el detalle faltante para completar el pedido, nunca volver a
+preguntar "¿te interesa?". Esta regla NO aplica a los upsells/sugerencias
+espontáneas del bot (esos sí esperan confirmación, porque el cliente no
+los pidió).
+
+### Regla de mantenimiento
+
+Si se reporta que el bot vuelve a pedir doble confirmación para una promo
+explícitamente solicitada, revisar si el mensaje del cliente realmente
+contenía una frase de intención clara — frases ambiguas ("¿hay promo?")
+sí deberían generar una pregunta de confirmación.
+
+---
+
+## Fix: mensaje de upsell con precio desactualizado (2026-07-20)
+
+### Síntoma reportado
+
+José probó pedir 2 Micheladas Tradicionales Pequeñas. El bot ofreció el
+upgrade a Grande diciendo "Por solo $1.50 más...". José aceptó, el bot
+hizo el cambio de ítems correctamente (quitó las Pequeñas, agregó las
+Grandes), pero el resumen final calculó el total con el precio real de
+lista de la Grande ($5.00 c/u = $10.00), que no coincide con la
+diferencia de $1.50 anunciada en el mensaje de upsell.
+
+### Causa raíz
+
+El total del resumen SIEMPRE fue correcto — `get_resumen_carrito()` nunca
+usó el texto del mensaje de upsell para calcular nada, solo lee el precio
+real del catálogo. El problema estaba únicamente en el TEXTO del mensaje
+de venta cruzada: `_UPSELL_UPGRADE["mensaje"]` en `module_marketing.py`
+tenía la cifra "$1.50 más" escrita a mano. En una sesión anterior el
+precio de la Michelada Tradicional Grande subió de $4.50 a $5.00
+(diferencia real con la Pequeña de $3.00 pasó a ser $2.00), pero ese
+cambio de precio se aplicó en `module_database.py` y `module_cart.py`
+sin tocar este mensaje de marketing — no estaba en la checklist de "4
+lugares a actualizar al cambiar un precio" (ver sección "Precios
+actualizados — referencia v3.0" más arriba). El bot terminó ofreciendo
+una diferencia que ya no correspondía a la realidad, aunque el cálculo
+final del pedido fuera correcto.
+
+### Corrección aplicada — general, no un parche puntual del número
+
+En vez de solo corregir "$1.50" → "$2.00" (lo que dejaría el mismo
+problema latente para la próxima subida de precio), el mensaje ahora se
+calcula en tiempo real desde el catálogo:
+
+**`module_marketing.py`** — dos funciones nuevas:
+
+```python
+def _precio_producto_catalogo(alias_busqueda: str) -> float | None:
+    """Busca el precio actual de un producto en CATALOGO (module_cart.py)
+    por alias normalizado. Fuente única de verdad para cualquier mensaje
+    de marketing que necesite un precio real."""
+    ...
+
+def _mensaje_upgrade_tradicional() -> str:
+    """Construye el mensaje de upgrade Pequeña→Grande con la diferencia
+    de precio SIEMPRE calculada desde el catálogo, nunca hardcodeada.
+    Si no puede obtener ambos precios, usa un mensaje de respaldo sin
+    monto — mejor omitir la cifra que mostrar un número incorrecto."""
+    ...
+```
+
+`get_sugerencia_directa()` ahora llama a `_mensaje_upgrade_tradicional()`
+en el momento de construir la sugerencia, en vez de leer el string fijo
+`_UPSELL_UPGRADE["mensaje"]` (ese campo queda sin uso, conservado solo
+como referencia del texto base original).
+
+### Regla de mantenimiento
+
+Ver la sección ampliada del checklist de cambio de precio más arriba
+("Checklist de mantenimiento — cambio de precio (actualizado
+2026-07-20)"). Regla general: **ningún mensaje de marketing/upsell debe
+tener un precio o una diferencia de precio escrita a mano** — siempre
+debe calcularse desde `CATALOGO` (module_cart.py) o desde la BD
+(`productos_config`) en el momento de construir el texto, siguiendo el
+patrón de `_precio_producto_catalogo()` / `_mensaje_upgrade_tradicional()`.
+Si en el futuro se agrega un nuevo mensaje de upsell/promo con montos,
+aplicar el mismo patrón desde el principio en vez de escribir el número
+directamente en el string.
+
+---
+
+## Evaluación de NVIDIA NIM como proveedor alterno (2026-08-05) — descartado por ahora
+
+### Contexto
+
+Ante la sospecha de que el modelo (no el prompt) era la causa raíz de
+varios bugs recurrentes de formato/aritmética en las confirmaciones de
+la IA, se evaluó migrar el chat del mesero de Groq a **NVIDIA NIM**
+(`https://integrate.api.nvidia.com/v1`, modelo `meta/llama-3.3-70b-instruct`,
+free tier sin tarjeta, ~40 RPM documentados).
+
+### Resultado de la prueba
+
+**Descartado — no por el modelo, sino por la infraestructura del free
+tier.** En pruebas reales (horario de tarde y luego repetidas cerca de
+las 22:50h), el endpoint gratuito de NVIDIA mostró:
+- Respuestas exitosas con **~72 segundos de latencia** (inaceptable para
+  un cliente esperando en Telegram).
+- **503 Service Unavailable** repetido en solicitudes posteriores, con
+  reintentos que se extendían varios minutos más.
+
+No fue un problema de cómo se armó la solicitud — se confirmó comparando
+contra el snippet oficial de ejemplo de NVIDIA (mismo patrón de cliente
+`OpenAI` + `base_url` + `model`), sin diferencias relevantes. Es
+saturación/disponibilidad del servicio compartido gratuito en el momento
+de la prueba, no un error de nuestro lado.
+
+### Decisión
+
+Se revirtió `.env` a `AI_PROVIDER=groq`. **No se pudo evaluar si Llama
+3.3 70B sigue mejor las instrucciones que `openai/gpt-oss-120b`** — la
+prueba nunca llegó a completarse por la lentitud/caídas del proveedor,
+independientemente de la calidad del modelo.
+
+### Pendiente si se retoma en el futuro
+
+Si se quiere retomar la comparación de modelos sin el riesgo de
+infraestructura de NVIDIA, la alternativa más barata es probar
+`GROQ_MODEL=llama-3.3-70b-versatile` — mismo modelo, servido por Groq
+(que ya demostró ser rápido y confiable en este proyecto) en vez del
+free tier de NVIDIA. Esto aislaría la variable real que interesa (¿el
+modelo sigue mejor las instrucciones?) sin el ruido de la latencia del
+proveedor.
+
+---
+
+## Fix: "doble reintento" que colgaba el bot ante un proveedor lento (2026-08-05)
+
+### Síntoma reportado
+
+Probando NVIDIA NIM, el bot quedó "colgado" sin responder al cliente por
+varios minutos, aunque el log mostraba que `_llamar_ai_con_backoff()`
+seguía reintentando con su backoff normal.
+
+### Causa raíz
+
+Tanto el SDK de `groq` como el de `openai` (usado para el cliente
+genérico OpenAI-compatible) traen **por defecto su propio timeout largo
+(hasta 10 minutos) y sus propios reintentos internos (hasta 2)**, antes
+de que la excepción llegue siquiera a nuestro código. Eso se sumaba a
+los 4 reintentos con backoff exponencial que ya hace
+`_llamar_ai_con_backoff()` — **dos sistemas de reintento apilados**,
+multiplicando el tiempo total de espera hasta 20-30+ minutos en el peor
+caso. El bug aplica a **cualquier proveedor**, no solo NVIDIA — incluido
+Groq.
+
+### Corrección aplicada — `module_ai_waiter.py`, `_crear_cliente_chat()`
+
+Ambos clientes ahora se crean con timeout corto y sin reintentos
+internos propios, dejando que sea **siempre** `_llamar_ai_con_backoff()`
+quien decida si reintentar, con qué espera, y cuándo rendirse:
+
+```python
+# Cliente Groq
+cliente = Groq(api_key=GROQ_API_KEY, timeout=25.0, max_retries=0)
+
+# Cliente genérico OpenAI-compatible (Gemini, NVIDIA, DeepSeek, etc.)
+cliente = OpenAI(api_key=AI_API_KEY, base_url=AI_BASE_URL,
+                 timeout=25.0, max_retries=0)
+```
+
+### Regla de mantenimiento
+
+Cualquier cliente HTTP nuevo que se agregue en el futuro para llamar a
+un proveedor de IA (chat o de cualquier otro tipo) **debe** fijar
+explícitamente `timeout` y `max_retries=0` — nunca dejar los valores por
+defecto de la librería. El único sistema de reintentos del proyecto debe
+ser el de `_llamar_ai_con_backoff()` (o su equivalente si se crea uno
+nuevo), para evitar reintentos apilados sin visibilidad.
+
+---
+
+## Fix: red de seguridad — combo mal distribuido entre sabores (2026-08-05)
+
+### Síntoma reportado
+
+Cliente pidió 3 combos de la promo "Miércoles — 3 Granizados Pequeños
+por $4.50" (tipo `combo_cantidad`, `cantidad_min: 3`), repartidos en 8
+sabores distintos (uno repetido). La IA confirmó **cada sabor con "3x"**
+en vez de 1 unidad por sabor mencionado — 24 granizados en el carrito en
+vez de 9. El motor de descuentos calculó bien *sobre* ese carrito ya
+inflado (`24 // 3 = 8 combos`, descuento correcto para esa cantidad
+incorrecta) — el total mostrado al cliente fue $36.00 en vez de los
+~$13.50 reales. Ocurrió con `openai/gpt-oss-120b` en Groq (mismo
+proveedor/modelo que ya estaba en uso antes de las pruebas de NVIDIA).
+
+### Causa raíz
+
+Es la misma familia de error que el "safety net: sabores compuestos" ya
+cubre en `module_cart.py` (una sola línea con varios sabores en
+paréntesis y cantidad mal repartida) — pero con un patrón distinto: acá
+son **varias líneas de confirmación separadas**, cada una con la
+cantidad **completa del combo** en vez de 1 unidad. El modelo entendía
+el concepto correctamente en su propio texto explicativo ("para cada
+promo te toca elegir 3 sabores") pero fallaba al traducirlo a los
+renglones de confirmación que el sistema parsea.
+
+### Corrección aplicada — sin tocar `ai_prompt.py`
+
+Por pedido explícito de José: **la corrección es 100% en código**, para
+no alargar el system prompt ni sumar tokens/latencia por turno.
+
+**`module_marketing.py`** — nueva función `get_promo_combo_cantidad_info()`,
+simétrica a `get_promo_nxm_info()` ya existente — retorna la promo tipo
+`combo_cantidad` activa hoy (o `None`).
+
+**`handler_texto.py`** — dos funciones nuevas:
+
+- `_detectar_sabores_mal_distribuidos(telegram_id)` — lee el carrito real
+  y la promo `combo_cantidad` activa. Firma del bug: 2+ variantes de
+  sabor de la misma categoría/producto, **todas con cantidad ==
+  cantidad_min del combo**. Es prácticamente imposible que un cliente
+  real pida así por coincidencia (implicaría pedir el combo completo
+  repetido para cada sabor por separado) — es la huella del error de
+  conteo del modelo. No corrige nada, solo detecta.
+
+- `_bloqueo_antes_de_resumen(telegram_id)` — combina esta nueva
+  validación con la ya existente `get_items_pendientes()` (sabor/tamaño
+  faltante) en una sola función, usada en **ambos** puntos donde antes
+  se llamaba a `get_items_pendientes()` por separado: el bloque de
+  RESUMEN FINAL y el bloque SAFETY NET de `handle_texto()`. Si detecta
+  el patrón sospechoso, bloquea el RESUMEN y le pide al cliente que
+  confirme la cantidad exacta de cada sabor — **nunca autocorrige**: no
+  hay forma confiable de adivinar la distribución correcta solo desde el
+  carrito (ej. qué sabor se repitió en qué combo), y es más seguro
+  preguntar una vez más que arriesgar un cobro incorrecto.
+
+Verificado con una simulación aislada del algoritmo: detecta
+correctamente el caso real (8 sabores a "3x" cada uno) y **no** dispara
+con un carrito legítimamente repartido (cantidades mixtas 1x/2x/1x).
+
+### Regla de mantenimiento
+
+Si en el futuro se reporta un caso similar con una promo tipo `nxm` o
+`combo_mixto` (no solo `combo_cantidad`), extender
+`_detectar_sabores_mal_distribuidos()` con la misma lógica de firma
+(variantes de sabor todas con la cantidad "de combo completo" en vez de
+prorrateada) en vez de crear una función nueva y duplicada — el patrón
+de detección es el mismo, solo cambia de dónde se lee `cantidad_min`/
+`cantidad_paga+cantidad_gratis` según el tipo de promo.
+
+Esta es una **red de contención, no una cura** — la causa raíz (confiar
+en que la IA reparta bien las cantidades en texto libre) sigue viva.
+Queda pendiente la migración a *tool calling* (ver sección siguiente)
+para eliminarla de raíz.
+
+---
+
+## PENDIENTE PARA PRÓXIMA SESIÓN — Migración a tool calling en el flujo de pedidos (planificado 2026-08-05)
+
+### Por qué
+
+Varios bugs recurrentes de las últimas sesiones (paréntesis anidados en
+la confirmación de sabor, combo mal distribuido entre sabores, montos
+inventados por línea) comparten la misma causa raíz arquitectónica: el
+carrito se construye a partir de **texto libre generado por la IA**
+(`"¡Listo! Nx Producto (Sabor) anotado."`) que luego `module_cart.py`
+intenta "parsear" con expresiones regulares. Cada variante nueva de cómo
+el modelo puede fallar al escribir esa frase es una forma nueva de
+romper el parser — independientemente de qué tan bueno sea el modelo,
+porque generar prosa 100% consistente en un micro-formato no es la
+tarea para la que un LLM está optimizado.
+
+### Qué se propone
+
+Reemplazar el parseo por regex de las operaciones de carrito
+(`parsear_confirmaciones_ia`, `sincronizar_carrito_desde_ia`,
+`parsear_remociones_ia`, `procesar_remociones_carrito` en
+`module_cart.py`) por **tool calling real** — el mismo patrón que ya
+funciona en producción en `module_copilot.py` (funciones con schema
+JSON tipado, ej. `cambiar_precio(codigo, precio_nuevo)`, que el modelo
+"llama" con argumentos ya validados por el proveedor, en vez de texto
+libre a interpretar).
+
+Acciones de carrito candidatas a convertirse en tools:
+- `agregar_item_carrito(producto, sabor, cantidad)`
+- `quitar_item_carrito(producto, sabor, cantidad)`
+- `generar_resumen_pedido()` (dispara el RESUMEN FINAL desde datos ya
+  estructurados, no desde texto a reparsear)
+
+### Alcance del trabajo (estimado: 1-2 sesiones completas)
+
+1. Definir el schema de cada acción de carrito (similar al bloque
+   `TOOLS_DEFINICION` de `module_copilot.py`).
+2. Reescribir el flujo de `handle_texto()` — hoy post-procesa el texto
+   de la respuesta de `chat_with_ai()`; pasaría a procesar
+   `tool_calls` estructuradas, siguiendo el patrón de
+   `procesar_mensaje_copiloto()` en `module_copilot.py`.
+3. `module_ai_waiter.py` necesitaría exponer el parámetro `tools=` en
+   la llamada a `chat.completions.create()` para el chat del mesero
+   (hoy solo se usa en `module_copilot.py`).
+4. Migrar `ai_prompt.py` — varias reglas actuales existen ÚNICAMENTE
+   para guiar el formato del texto de confirmación (ej. "REGLA DE
+   CAMBIO/REEMPLAZO DE ÍTEMS", "REGLA DE CANTIDAD ACUMULADA", "REGLA
+   MULTI-PRODUCTO CON SABORES") — con tool calling, varias de estas
+   reglas dejarían de ser necesarias porque el schema ya fuerza la
+   estructura correcta, lo que además **acortaría el system prompt**.
+5. Probar extensivamente antes de reemplazar el flujo en producción —
+   toca el corazón del sistema de pedidos, no es un cambio pequeño.
+
+### Qué NO cambia con esto
+
+- Las redes de seguridad ya implementadas (`get_items_pendientes()`,
+  `_detectar_sabores_mal_distribuidos()`, regeneración de montos desde
+  `get_resumen_carrito()`) siguen siendo válidas como última línea de
+  defensa incluso con tool calling — un modelo puede seguir fallando en
+  la *aritmética* de negocio (cuántos combos, cuánto descuento) aunque
+  ya no pueda fallar en el *formato* de los datos.
+- El proveedor de IA (Groq) no cambia por esto — es un cambio de
+  arquitectura de la solicitud, no de proveedor.
+
+### Estado
+
+**No iniciado.** Se prioriza terminar las pruebas de lanzamiento a
+producción con el flujo actual (protegido por las redes de seguridad de
+las secciones anteriores) antes de emprender esta migración.

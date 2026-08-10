@@ -19,7 +19,7 @@ from modules.module_payments import (registrar_pago, get_instrucciones_pago,
 from modules.module_orders import generar_numero_orden
 from modules.module_cart import (get_carrito, get_total, get_resumen_carrito,
                                   carrito_vacio, actualizar_sabor, SABORES,
-                                  agregar_item,
+                                  agregar_item, normalizar,
                                   parsear_confirmaciones_ia, sincronizar_carrito_desde_ia,
                                   parsear_resumen_y_construir_carrito,
                                   get_contexto_para_ia, get_items_pendientes,
@@ -40,6 +40,7 @@ from modules.module_marketing import (
     get_contexto_promo_para_ia,
     get_promo_y_descuento_para_carrito,
     get_promo_nxm_info,
+    get_promo_combo_cantidad_info,
     formatear_total_con_promo,
 )
 
@@ -539,6 +540,142 @@ def _forzar_formato_promo_en_resumen(telegram_id: str, respuesta: str) -> str:
     )
 
     return respuesta
+
+
+# ─────────────────────────────────────────────
+# RED DE SEGURIDAD — COMBO MAL DISTRIBUIDO ENTRE SABORES (2026-08-05)
+#
+# BUG REAL EN PRODUCCIÓN: al pedir varios combos de una promo tipo
+# "N unidades por $X repartidas entre sabores" (ej. Miércoles: 3
+# Granizados Pequeños por $4.50), la IA a veces confirma CADA sabor con
+# la CANTIDAD TOTAL DEL COMBO en vez de 1 unidad por sabor mencionado.
+# Caso real: cliente pidió 3 combos (9 granizados en 8 sabores distintos,
+# uno repetido) y la IA confirmó "3x" para CADA uno de los 8 sabores —
+# 24 unidades en el carrito en vez de 9, casi triplicando el cobro real
+# ($36.00 en vez de ~$13.50). El motor de descuentos calculó bien SOBRE
+# ese carrito ya inflado — el error nace en la confirmación, no en el
+# cálculo del descuento.
+#
+# Es la misma familia de error que el "safety net: sabores compuestos"
+# ya cubre en module_cart.py (una línea con varios sabores en paréntesis
+# y cantidad mal repartida) — pero aquí el patrón es distinto: son VARIAS
+# líneas de confirmación SEPARADAS, cada una con la cantidad completa del
+# combo. No existe una forma confiable de adivinar la distribución
+# correcta solo desde el carrito (por eso NO se autocorrige) — se detecta
+# la firma del error y se bloquea el RESUMEN pidiendo al cliente que
+# confirme la cantidad exacta de cada sabor, el mismo principio que ya
+# usa get_items_pendientes() para sabor/tamaño faltante.
+#
+# Corrección 100% en código — sin agregar reglas nuevas a ai_prompt.py,
+# para no alargar el system prompt ni sumar tokens/latencia por turno.
+# ─────────────────────────────────────────────
+
+def _detectar_sabores_mal_distribuidos(telegram_id: str) -> list:
+    """
+    Detecta la firma del bug de "combo mal distribuido": 2+ variantes de
+    sabor de la MISMA categoría/producto bajo una promo tipo
+    combo_cantidad activa, TODAS con cantidad == cantidad_min del combo.
+
+    Es prácticamente imposible que un cliente real pida así por
+    coincidencia — implicaría pedir el combo COMPLETO repetido para cada
+    sabor por separado ("3 combos de puro Mora, 3 combos de puro Mango...").
+    Es, en cambio, exactamente lo que se ve cuando la IA confunde "el
+    combo trae 3 unidades" con "cada sabor pedido lleva 3 unidades".
+
+    Retorna la lista de ítems del carrito involucrados (vacía si no hay
+    señal de error). No modifica el carrito — solo informa.
+    """
+    try:
+        promo = get_promo_combo_cantidad_info()
+    except Exception as e:
+        logger.warning(f"[COMBO-GUARD] Error obteniendo promo activa: {e}")
+        return []
+    if not promo:
+        return []
+
+    import json as _json_combo
+    try:
+        cond = _json_combo.loads(promo.get("condicion") or "{}")
+    except Exception:
+        return []
+
+    cat_obj      = cond.get("categoria", "")
+    cantidad_min = int(cond.get("cantidad_min", 0))
+    prod_filtro  = cond.get("productos")
+    if not cat_obj or cantidad_min <= 1:
+        return []
+
+    items_cat = [i for i in get_carrito(telegram_id) if i.get("categoria") == cat_obj]
+    if prod_filtro:
+        items_cat = [
+            i for i in items_cat
+            if any(f in normalizar(i.get("nombre", "")) for f in prod_filtro)
+        ]
+
+    # Solo variantes CON sabor definido — los ítems sin sabor ya los
+    # atrapa get_items_pendientes(), no hay que duplicar esa alerta aquí.
+    items_con_sabor = [i for i in items_cat if i.get("sabor")]
+
+    if len(items_con_sabor) < 2:
+        return []
+
+    if all(i.get("cantidad") == cantidad_min for i in items_con_sabor):
+        logger.warning(
+            f"[COMBO-GUARD] Posible combo mal distribuido para "
+            f"{telegram_id}: {len(items_con_sabor)} sabores, todos con "
+            f"cantidad={cantidad_min} (cantidad_min del combo)."
+        )
+        return items_con_sabor
+
+    return []
+
+
+def _bloqueo_antes_de_resumen(telegram_id: str) -> str | None:
+    """
+    Verifica que el carrito esté listo para mostrar el RESUMEN FINAL.
+    Devuelve el mensaje a enviar al cliente si hay que bloquear el
+    resumen y pedir una corrección, o None si el carrito está en orden.
+
+    Combina dos validaciones, ambas releídas del carrito REAL — ninguna
+    depende de que la IA haya seguido las reglas del prompt al pie de la
+    letra:
+      1. Ítems con sabor/tamaño pendiente (get_items_pendientes).
+      2. Combo mal distribuido entre sabores (ver arriba).
+
+    Usada tanto en el bloque de RESUMEN FINAL como en el SAFETY NET de
+    handle_texto(), para no duplicar la lógica de bloqueo en dos lugares.
+    """
+    pendientes = get_items_pendientes(telegram_id)
+    if pendientes:
+        lineas = []
+        for p in pendientes:
+            falta = []
+            if p["tamano_pendiente"]:
+                falta.append("tamaño")
+            if p["sabor_pendiente"]:
+                falta.append("sabor")
+            lineas.append(f"• {p['nombre']}: falta {' y '.join(falta)}")
+        return (
+            "Antes de armar tu resumen final necesito completar esto:\n\n"
+            + "\n".join(lineas) +
+            "\n\n¿Me confirmas para continuar? 😊"
+        )
+
+    sospechosos = _detectar_sabores_mal_distribuidos(telegram_id)
+    if sospechosos:
+        lineas = [
+            f"• {s['cantidad']}x {s['nombre']} ({s['sabor']})"
+            for s in sospechosos
+        ]
+        return (
+            "Antes de confirmar quiero verificar bien las cantidades de tu "
+            "promo, para no cobrarte de más 🙏\n\n"
+            "Tengo anotado esto:\n" + "\n".join(lineas) +
+            "\n\n¿Es correcto, o algún sabor debería tener menos unidades? "
+            "Dime la cantidad exacta que quieres de cada sabor y lo corrijo. 😊"
+        )
+
+    return None
 
 
 # ─────────────────────────────────────────────
@@ -1351,27 +1488,14 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # carrito real (ya reconstruido por parsear_resumen_y_construir_
         # carrito() arriba) y, si algo falta, descarta el resumen de la IA
         # por completo y pide el dato directamente, sin avanzar el estado.
-        _pendientes = get_items_pendientes(telegram_id)
-        if _pendientes:
-            _lineas_pend = []
-            for _p in _pendientes:
-                _falta = []
-                if _p["tamano_pendiente"]:
-                    _falta.append("tamaño")
-                if _p["sabor_pendiente"]:
-                    _falta.append("sabor")
-                _lineas_pend.append(f"• {_p['nombre']}: falta {' y '.join(_falta)}")
-            _msg_pendiente = (
-                "Antes de armar tu resumen final necesito completar esto:\n\n"
-                + "\n".join(_lineas_pend) +
-                "\n\n¿Me confirmas para continuar? 😊"
-            )
+        _msg_bloqueo = _bloqueo_antes_de_resumen(telegram_id)
+        if _msg_bloqueo:
             logger.warning(
-                f"[RESUMEN-GUARD] Bloqueado resumen con ítems pendientes "
-                f"para {telegram_id}: {_pendientes}"
+                f"[RESUMEN-GUARD] Resumen bloqueado para {telegram_id}: "
+                f"{_msg_bloqueo[:100]}..."
             )
-            await update.message.reply_text(_msg_pendiente)
-            log_mensaje(telegram_id, _msg_pendiente, es_bot=True)
+            await update.message.reply_text(_msg_bloqueo)
+            log_mensaje(telegram_id, _msg_bloqueo, es_bot=True)
             _guardar_sesion_bd(telegram_id)
             return
 
@@ -1488,27 +1612,14 @@ async def handle_texto(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 # teniendo ítems pendientes, no lo mostramos; pedimos el
                 # dato directamente en vez de dejar avanzar un pedido
                 # ambiguo.
-                _pendientes_sn = get_items_pendientes(telegram_id)
-                if _pendientes_sn:
-                    _lineas_pend_sn = []
-                    for _p in _pendientes_sn:
-                        _falta = []
-                        if _p["tamano_pendiente"]:
-                            _falta.append("tamaño")
-                        if _p["sabor_pendiente"]:
-                            _falta.append("sabor")
-                        _lineas_pend_sn.append(f"• {_p['nombre']}: falta {' y '.join(_falta)}")
-                    _msg_pendiente_sn = (
-                        "Antes de armar tu resumen final necesito completar esto:\n\n"
-                        + "\n".join(_lineas_pend_sn) +
-                        "\n\n¿Me confirmas para continuar? 😊"
-                    )
+                _msg_bloqueo_sn = _bloqueo_antes_de_resumen(telegram_id)
+                if _msg_bloqueo_sn:
                     logger.warning(
-                        f"[RESUMEN-GUARD][SAFETY NET] Bloqueado resumen con "
-                        f"ítems pendientes para {telegram_id}: {_pendientes_sn}"
+                        f"[RESUMEN-GUARD][SAFETY NET] Resumen bloqueado para "
+                        f"{telegram_id}: {_msg_bloqueo_sn[:100]}..."
                     )
-                    await update.message.reply_text(_msg_pendiente_sn)
-                    log_mensaje(telegram_id, _msg_pendiente_sn, es_bot=True)
+                    await update.message.reply_text(_msg_bloqueo_sn)
+                    log_mensaje(telegram_id, _msg_bloqueo_sn, es_bot=True)
                     _guardar_sesion_bd(telegram_id)
                     return
 
